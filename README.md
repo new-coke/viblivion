@@ -48,7 +48,7 @@ clang, lld, CMake, Ninja, and the SDL2 and OpenAL Soft (1.23 or later) developme
 toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)"
 python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-ninja -C build/linux Oblivion
+cmake --build build/linux --target Oblivion
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
