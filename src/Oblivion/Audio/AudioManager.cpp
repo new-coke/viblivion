@@ -1096,7 +1096,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
                 if (!(*apSnd)->iDurationInMS)
                 {
 #ifdef TES4_FPS_UNLOCK
-                    FpsUnlock::CountAudio(FpsUnlock::AUDIO_LOAD_FAILED);
+                    FpsUnlock::CountAudio(FpsUnlock::AUDIO_VOICE_MISSING);
 #endif
                     delete *apSnd;
                     *apSnd = 0;

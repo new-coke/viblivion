@@ -26,8 +26,10 @@ static LONGLONG Now()
 #include "BSHavok/bhkWorld.h"
 #include "TESShared/TESSaveLoadGame.h"
 #include "Oblivion/Interface/Tile.h"
+#include "Oblivion/Interface/TileMenu.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/Menus/ControlsMenu.h"
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -84,10 +86,11 @@ SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false)
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
-// Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, WindowMode <0|1>, LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
-// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
+// Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, WindowMode <0|1>, LogDisplay, CloseMenus, ControlsReturn, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, FaceRef <ref> [pitch], RunScriptFile/Each/Loop <path>,
+// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>, plus persistent `prid <ref>` target tracking.
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
+static UInt32 s_uiHarnessPickRefID;
 SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
 #ifdef TES4_GAMEPAD_UI
 // Virtual pad steps once running, ';' separated: a button (A B X Y LB RB LT RT LS RS START BACK UP DOWN LEFT RIGHT,
@@ -371,10 +374,10 @@ static void HarnessQuit()
 #else
     UInt32 uiBackendErrors = 0;
 #endif
-    sprintf(acAudio, "audio created %d loadfail %d played %d playfail %d voices %d music %d musicfail %d backenderr %u",
+    sprintf(acAudio, "audio created %d loadfail %d played %d playfail %d voices %d music %d musicfail %d backenderr %u voicemiss %d",
         (int)s_aiAudio[FpsUnlock::AUDIO_CREATED], (int)s_aiAudio[FpsUnlock::AUDIO_LOAD_FAILED], (int)s_aiAudio[FpsUnlock::AUDIO_PLAYED],
         (int)s_aiAudio[FpsUnlock::AUDIO_PLAY_FAILED], (int)s_aiAudio[FpsUnlock::AUDIO_VOICE], (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_OPENED],
-        (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_FAILED], uiBackendErrors);
+        (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_FAILED], uiBackendErrors, (int)s_aiAudio[FpsUnlock::AUDIO_VOICE_MISSING]);
     HarnessLog(acAudio);
 #ifdef TES4_SDL
     double fAvg, fMax;
@@ -800,6 +803,241 @@ bool FpsUnlock::QAlwaysActive()
     return bHarnessAlwaysActive.uValue.b;
 }
 
+static TESObjectREFR* HarnessResolveRef(const char* apSpec, UInt32* apOutFormID, bool* apOutZero)
+{
+    if (apOutFormID)
+        *apOutFormID = 0;
+    if (apOutZero)
+        *apOutZero = false;
+    if (!apSpec)
+    {
+        if (apOutZero)
+            *apOutZero = true;
+        return 0;
+    }
+    const char* p = apSpec;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (!*p)
+    {
+        if (apOutZero)
+            *apOutZero = true;
+        return 0;
+    }
+    char acTok[128];
+    size_t n = 0;
+    if (*p == '"')
+    {
+        p++;
+        while (p[n] && p[n] != '"' && n < sizeof(acTok) - 1)
+            n++;
+    }
+    else
+    {
+        while (p[n] && p[n] != ' ' && p[n] != '\t' && p[n] != '\r' && p[n] != '\n' && p[n] != ';' && n < sizeof(acTok) - 1)
+            n++;
+    }
+    memcpy(acTok, p, n);
+    acTok[n] = 0;
+    if (!acTok[0])
+    {
+        if (apOutZero)
+            *apOutZero = true;
+        return 0;
+    }
+
+    TESForm* pForm = 0;
+    if (!_stricmp(acTok, "player") || !_stricmp(acTok, "playerref"))
+        pForm = pPlayer;
+    else
+    {
+        const char* pHex = acTok;
+        if (pHex[0] == '0' && (pHex[1] == 'x' || pHex[1] == 'X'))
+            pHex += 2;
+        bool bHex = *pHex != 0;
+        for (const char* q = pHex; *q; q++)
+        {
+            if (!isxdigit((unsigned char)*q))
+            {
+                bHex = false;
+                break;
+            }
+        }
+        if (bHex)
+        {
+            UInt32 uiID = (UInt32)strtoul(pHex, 0, 16);
+            if (!uiID)
+            {
+                if (apOutZero)
+                    *apOutZero = true;
+                return 0;
+            }
+            pForm = TESForm::GetFormByNumericID(uiID);
+        }
+        if (!pForm)
+            pForm = TESForm::GetFormByEditorID(acTok);
+    }
+    if (pForm && TESObjectREFR::IsReferenceFormType((ENUM_FORM_ID)pForm->GetFormType()))
+    {
+        TESObjectREFR* pRef = (TESObjectREFR*)pForm;
+        if (apOutFormID)
+            *apOutFormID = pRef->GetFormID();
+        return pRef;
+    }
+    return 0;
+}
+
+static TESObjectREFR* HarnessGetTargetRef()
+{
+    if (s_uiHarnessPickRefID)
+    {
+        TESForm* pForm = TESForm::GetFormByNumericID(s_uiHarnessPickRefID);
+        if (pForm && TESObjectREFR::IsReferenceFormType((ENUM_FORM_ID)pForm->GetFormType()))
+            return (TESObjectREFR*)pForm;
+    }
+    return Interface::IsConsoleVisible() ? Interface::GetTargetREFR() : 0;
+}
+
+static bool HarnessHandlePrid(const char* apCmd, InterfaceManager* apIM)
+{
+    const char* pArg = 0;
+    if (!_stricmp(apCmd, "prid"))
+        pArg = "";
+    else if (!_strnicmp(apCmd, "prid ", 5) || !_strnicmp(apCmd, "prid\t", 5))
+        pArg = apCmd + 5;
+    else if (!_stricmp(apCmd, "PickRefByID"))
+        pArg = "";
+    else if (!_strnicmp(apCmd, "PickRefByID ", 12) || !_strnicmp(apCmd, "PickRefByID\t", 12))
+        pArg = apCmd + 12;
+    else
+        return false;
+
+    UInt32 uiID = 0;
+    bool bZero = false;
+    TESObjectREFR* pRef = HarnessResolveRef(pArg, &uiID, &bZero);
+    s_uiHarnessPickRefID = uiID;
+    if (apIM)
+        apIM->SetTargetREFR(pRef);
+    char acMsg[240];
+    if (pRef)
+    {
+        const char* pName = pRef->GetFullName();
+        _snprintf(acMsg, sizeof(acMsg) - 1, "prid: target %08X \"%s\"",
+            pRef->GetFormID(), pName ? pName : "");
+    }
+    else if (bZero)
+        _snprintf(acMsg, sizeof(acMsg) - 1, "prid: cleared");
+    else
+        _snprintf(acMsg, sizeof(acMsg) - 1, "prid: unresolved '%s'", pArg);
+    acMsg[sizeof(acMsg) - 1] = 0;
+    HarnessLog(acMsg);
+    return true;
+}
+
+static void HarnessFaceRef(const char* apArg)
+{
+    UInt32 uiID = 0;
+    TESObjectREFR* pRef = HarnessResolveRef(apArg, &uiID, 0);
+    char acMsg[200];
+    if (!pRef)
+    {
+        _snprintf(acMsg, sizeof(acMsg) - 1, "faceRef: unresolved '%s'", apArg ? apArg : "");
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        return;
+    }
+    NiPoint3 kSrc = pPlayer->GetLocationOnReference();
+    NiPoint3 kDst = pRef->GetLocationOnReference();
+    float fDX = kDst.x - kSrc.x;
+    float fDY = kDst.y - kSrc.y;
+    float fDistXY = sqrtf(fDX * fDX + fDY * fDY);
+    if (fDistXY > 1e-4f)
+        pPlayer->SetHeading(atan2f(fDX, fDY));
+
+    const char* pOpt = apArg;
+    while (*pOpt == ' ' || *pOpt == '\t')
+        pOpt++;
+    if (*pOpt == '"')
+    {
+        pOpt++;
+        while (*pOpt && *pOpt != '"')
+            pOpt++;
+        if (*pOpt == '"')
+            pOpt++;
+    }
+    else
+    {
+        while (*pOpt && *pOpt != ' ' && *pOpt != '\t' && *pOpt != ';')
+            pOpt++;
+    }
+    while (*pOpt == ' ' || *pOpt == '\t')
+        pOpt++;
+    bool bSetPitch = !_stricmp(pOpt, "pitch") || atoi(pOpt) != 0;
+    float fDZ = kDst.z - kSrc.z;
+    float fPitchDeg = 0.0f;
+    if (bSetPitch)
+    {
+        NiPoint3 kEye = pPlayer->GetLookingAtLocation();
+        Actor* pActor = pRef->IsActor() ? dynamic_cast<Actor*>(pRef) : 0;
+        NiPoint3 kAim = pActor ? pActor->GetLookingAtLocation() : kDst;
+        NiPoint3 kDelta = kEye - kAim;
+        float fLen = kDelta.Length();
+        fDZ = -kDelta.z;
+        if (fLen > 1e-4f)
+        {
+            float fPitch = asinf(kDelta.z / fLen);
+            pPlayer->SetLooking(fPitch);
+            fPitchDeg = fPitch * 57.2957795f;
+        }
+    }
+    _snprintf(acMsg, sizeof(acMsg) - 1,
+        bSetPitch ? "faceRef: %08X dist=%.1f dz=%.1f yaw=%.1f pitch=%.1f"
+                  : "faceRef: %08X dist=%.1f dz=%.1f yaw=%.1f",
+        pRef->GetFormID(), fDistXY, fDZ, pPlayer->GetHeading() * 57.2957795f, fPitchDeg);
+    acMsg[sizeof(acMsg) - 1] = 0;
+    HarnessLog(acMsg);
+    HarnessLogPos();
+}
+
+static void HarnessControlsReturn()
+{
+    TileMenu* pTile = dynamic_cast<TileMenu*>(Menu::GetMenuByClass(Interface::eControlsMenu));
+    ControlsMenu* pCtrl = pTile ? dynamic_cast<ControlsMenu*>(pTile->GetMenu()) : 0;
+    if (pCtrl)
+    {
+        if (pTile->GetFloat(Tile::eUser0) == 2.0f)
+            pCtrl->DoClick(1, 0);
+        pCtrl->DoClick(1, 0);
+        HarnessLog("controls: returned to OptionsMenu");
+    }
+    else
+        HarnessLog("controls: ControlsMenu not open");
+}
+
+static bool HarnessIsWordCmd(const char* apCmd, const char* apWord)
+{
+    size_t uiLen = strlen(apWord);
+    if (_strnicmp(apCmd, apWord, uiLen) != 0)
+        return false;
+    char c = apCmd[uiLen];
+    return c == 0 || c == ' ' || c == '\t';
+}
+
+// Commands that change cells, player pose, menus, save/load, or exit must end the same-frame console drain
+// so the world/UI settles on subsequent frames as Retail console close transitions do.
+static bool HarnessIsBarrierCmd(const char* apCmd)
+{
+    return HarnessIsWordCmd(apCmd, "coc") || HarnessIsWordCmd(apCmd, "cow")
+        || HarnessIsWordCmd(apCmd, "CenterOnCell") || HarnessIsWordCmd(apCmd, "CenterOnExterior")
+        || HarnessIsWordCmd(apCmd, "CenterOnWorld") || HarnessIsWordCmd(apCmd, "save")
+        || HarnessIsWordCmd(apCmd, "SaveGame") || HarnessIsWordCmd(apCmd, "load")
+        || HarnessIsWordCmd(apCmd, "LoadGame") || HarnessIsWordCmd(apCmd, "quit")
+        || HarnessIsWordCmd(apCmd, "qqq") || HarnessIsWordCmd(apCmd, "CloseMenus")
+        || HarnessIsWordCmd(apCmd, "ControlsReturn") || HarnessIsWordCmd(apCmd, "FaceRef")
+        || HarnessIsWordCmd(apCmd, "Heading") || HarnessIsWordCmd(apCmd, "Face")
+        || HarnessIsWordCmd(apCmd, "MoveTo") || HarnessIsWordCmd(apCmd, "player.MoveTo");
+}
+
 #ifdef TES4_GAMEPAD_UI
 static char s_acHarnessShot[80];
 static bool s_bHarnessShotPending;
@@ -992,10 +1230,13 @@ static void HarnessPadScript(LONGLONG aiNow)
     }
     if (!_stricmp(acName, "con") && pArg)   // con:LINE runs a console line (test setup)
     {
-        Script kScript;
-        kScript.SetTemporary();
-        kScript.SetText(pArg);
-        kScript.CompileAndRun(MenuConsole::Instance(true)->QConsoleCompiler(), SYSTEM_WINDOW_COMPILER, 0);
+        if (!HarnessHandlePrid(pArg, InterfaceManager::Instance(false, true)))
+        {
+            Script kScript;
+            kScript.SetTemporary();
+            kScript.SetText(pArg);
+            kScript.CompileAndRun(MenuConsole::Instance(true)->QConsoleCompiler(), SYSTEM_WINDOW_COMPILER, HarnessGetTargetRef());
+        }
         _snprintf(acMsg, sizeof(acMsg) - 1, "pad con: %s", pArg);
         acMsg[sizeof(acMsg) - 1] = 0;
         HarnessLog(acMsg);
@@ -1215,6 +1456,7 @@ void FpsUnlock::HarnessTick()
                 s_pLoopScript->Run(pPlayer, s_pLoopLocals, 0, false);
             static int s_iConsoleDone;
             int iCmd = 0;
+            int iDrained = 0;
             for (const char* p = HarnessConsoleText(); p && *p; iCmd++)
             {
                 const char* pColon = strchr(p, ':');
@@ -1225,6 +1467,7 @@ void FpsUnlock::HarnessTick()
                     size_t uiLen = (size_t)(p + n - pColon - 1) < sizeof(acCmd) - 1 ? (size_t)(p + n - pColon - 1) : sizeof(acCmd) - 1;
                     memcpy(acCmd, pColon + 1, uiLen);
                     acCmd[uiLen] = 0;
+                    bool bWasMenu = Interface::GetMenuMode();
                     InterfaceManager* pIM = InterfaceManager::Instance(false, true);
                     if (!_stricmp(acCmd, "OpenInventory"))   // no console command for it: the Tab key path
                     {
@@ -1249,6 +1492,8 @@ void FpsUnlock::HarnessTick()
                         pPlayer->SetHeading(atan2f(fX - kPos.x, fY - kPos.y));
                         HarnessLogPos();
                     }
+                    else if (!_strnicmp(acCmd, "FaceRef ", 8) && pPlayer)
+                        HarnessFaceRef(acCmd + 8);
 #ifdef __SWITCH__
                     else if (!_strnicmp(acCmd, "Profile ", 8))   // limits the sampling profiler to part of a run
                         port::nx::ProfilerGate(atoi(acCmd + 8) != 0);
@@ -1280,6 +1525,8 @@ void FpsUnlock::HarnessTick()
                         if (Interface::GetMenuMode())
                             Interface::EmergencyCloseAllMenusAndBreakStuff();
                     }
+                    else if (!_stricmp(acCmd, "ControlsReturn"))
+                        HarnessControlsReturn();
                     else if (!_strnicmp(acCmd, "RunScriptFile ", 14))
                         HarnessRunScriptFile(acCmd + 14);
                     else if (!_strnicmp(acCmd, "RunScriptEach ", 14))
@@ -1323,22 +1570,26 @@ void FpsUnlock::HarnessTick()
                     else if (!_strnicmp(acCmd, "DumpObseCommands ", 17))
                         OBSEHooks::DumpCommands(acCmd + 17);
 #endif
-                    else
+                    else if (!HarnessHandlePrid(acCmd, pIM))
                     {
                         if (!s_pHarnessCompiler)
                             s_pHarnessCompiler = new ScriptCompiler;
                         Script kScript;
                         kScript.SetTemporary();
                         kScript.SetText(acCmd);
-                        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, 0);
+                        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, HarnessGetTargetRef());
                     }
                     char acMsg[240];
                     _snprintf(acMsg, sizeof(acMsg) - 1, "console: %s", acCmd);
                     acMsg[sizeof(acMsg) - 1] = 0;
                     HarnessLog(acMsg);
                     s_iConsoleDone++;
-                    break;
+                    iDrained++;
+                    if (Interface::GetMenuMode() != bWasMenu || HarnessIsBarrierCmd(acCmd) || iDrained >= 512)
+                        break;
                 }
+                else if (iCmd >= s_iConsoleDone)
+                    break;
                 p += n;
                 if (*p)
                     p++;

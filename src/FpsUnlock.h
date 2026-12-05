@@ -78,7 +78,7 @@ namespace FpsUnlock
     enum AudioEvent
     {
         AUDIO_CREATED, AUDIO_LOAD_FAILED, AUDIO_PLAYED, AUDIO_PLAY_FAILED, AUDIO_VOICE, AUDIO_MUSIC_OPENED,
-        AUDIO_MUSIC_FAILED, AUDIO_EVENTS
+        AUDIO_MUSIC_FAILED, AUDIO_VOICE_MISSING, AUDIO_EVENTS
     };
     void CountAudio(AudioEvent aeEvent);
     // Main-thread sections inside a frame (FPSSections.csv, written for frames that used any): SubMark(SUB_START)
