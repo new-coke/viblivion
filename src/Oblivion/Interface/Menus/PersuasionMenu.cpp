@@ -125,9 +125,18 @@ void PersuasionMenu::DoClick(SInt32 aiID, Tile* apTarget)
         case 8:
             Bribe();
             break;
-        case 0:
-        case 1:
-        case 0x1A:
+        case eSelectButton:
+        case eGradientPiece:
+        // The wheel XML also marks each colored wedge and dimmer as a mouse target.
+        case eGradient25:
+        case eGradient50:
+        case eGradient75:
+        case eGradient100:
+        case eDimmerAdmire:
+        case eDimmerJoke:
+        case eDimmerBully:
+        case eDimmerBoast:
+        case eStartButton:
             TrySelect();
             break;
         }
@@ -233,31 +242,26 @@ void PersuasionMenu::DoIdle()
     bool hover = false;
     if (pmenu && pmenu->xFadeState == Menu::FADE_SHOWN)
     {
-        InterfaceManager* pin = InterfaceManager::Instance(false, true);
-        NiPoint3 cursor;
-        cursor.x = (float)pin->GetCursorX();
-        cursor.y = (float)pin->GetCursorY();
-        cursor.z = 0.0f;
-        NiPoint3 center;
-        center.x = (float)iCircleCenterX;
-        center.y = (float)iCircleCenterY;
-        center.z = 0.0f;
-        NiPoint3 delta;
-        delta.x = center.x - cursor.x;
-        delta.y = center.y - cursor.y;
-        delta.z = center.z - cursor.z;
-        float distance = delta.Length();
-        if (distance <= iRadiusCircle && distance >= iRadiusMiddleCircle)
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+        if (PAD_UI())
         {
             hover = true;
-            pin->SetCursorTexture("Menus\\Persuasion\\Ball_cursor.dds", true);
-            Persuasion.iCurrentQuadrant = GetQuadrant(cursor);
             OnQuadrantHovered();
         }
         else
+#endif
         {
-            hover = false;
-            pin->SetCursorTexture("Menus\\Misc\\cursor.dds", true);
+            InterfaceManager* pin = InterfaceManager::Instance(false, true);
+            const SInt32 quadrant = CursorQuadrant();
+            hover = quadrant >= 0;
+            if (hover)
+            {
+                pin->SetCursorTexture("Menus\\Persuasion\\Ball_cursor.dds", true);
+                Persuasion.iCurrentQuadrant = quadrant;
+                OnQuadrantHovered();
+            }
+            else
+                pin->SetCursorTexture("Menus\\Misc\\cursor.dds", true);
         }
         if (!bSpeaking && hover)
         {
@@ -801,25 +805,13 @@ void PersuasionMenu::UpdateGameText(bool abJustBribeText)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005BFB90 XB1.2.1 0x823396C8 PC1.2 0x005BFAD0 PC1.1 0x005B0E20 PC1.0 0x005B1140 XB1.0 ?.
-void PersuasionMenu::TrySelect()
+void PersuasionMenu::TrySelect(SInt32 quadrant)
 {
     if (ePersuasionState == PersuasionMenu::PERSUASION_PLAYING)
     {
-        InterfaceManager* pin = InterfaceManager::Instance(false, true);
-        SInt32 icursorx = pin->GetCursorX();
-        SInt32 icursory = pin->GetCursorY();
-        NiPoint3 pointCursor;
-        pointCursor.x = (float)icursorx;
-        pointCursor.y = (float)icursory;
-        pointCursor.z = 0.0f;
-        NiPoint3 pointCenter;
-        pointCenter.x = (float)iCircleCenterX;
-        pointCenter.y = (float)iCircleCenterY;
-        pointCenter.z = 0.0f;
-        Persuasion.iCurrentQuadrant = GetQuadrant(pointCursor);
-        float distance = (pointCenter - pointCursor).Length();
-        if (distance > iRadiusCircle || distance < iRadiusMiddleCircle)
-            return;
+        if (quadrant < 0) quadrant = CursorQuadrant();
+        if (quadrant < 0) return;
+        Persuasion.iCurrentQuadrant = quadrant;
         if (Persuasion.Wedges[Persuasion.iCurrentQuadrant].bPicked == 1)
             return;
         InterfaceManager::PlayMenuSound(MENU_SOUND_SPEECH_ROTATE);
@@ -898,6 +890,34 @@ bool PersuasionMenu::CanPersuade()
     if (pSpeaker->GetDisposition(pPlayer) > dMax && this->ePersuasionState != PersuasionMenu::PERSUASION_PLAYING)
         return false;
     return true;
+}
+
+SInt32 PersuasionMenu::CursorQuadrant()
+{
+    InterfaceManager* ui = InterfaceManager::Instance(false, true);
+    NiPoint3 cursor(float(ui->GetCursorX()), float(ui->GetCursorY()), 0.0f);
+    NiPoint3 center(float(iCircleCenterX), float(iCircleCenterY), 0.0f);
+    float distance = (cursor - center).Length();
+    if (distance < iRadiusMiddleCircle || distance > iRadiusCircle) return -1;
+    return GetQuadrant(cursor);
+}
+
+bool PersuasionMenu::HandleWheelMouse(bool pressed, bool held)
+{
+    if (pressed) {
+        wheelMouseHeld = false;
+        if (xFadeState == FADE_SHOWN && ePersuasionState == PERSUASION_PLAYING &&
+            pCantPersuadeText->GetFloat(Tile::eAlpha) != 255.0f) {
+            const SInt32 quadrant = CursorQuadrant();
+            if (quadrant >= 0) {
+                wheelMouseHeld = true;
+                TrySelect(quadrant);
+            }
+        }
+    }
+    const bool consumed = wheelMouseHeld;
+    if (!held) wheelMouseHeld = false;
+    return consumed;
 }
 
 // Wedge under a screen position: 0 bottom, 1 right, 2 top, 3 left.
@@ -1002,7 +1022,7 @@ bool PersuasionMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afV
     switch (aeButton)
     {
     case Interface::eButtonA:
-        TrySelect();
+        TrySelect(Persuasion.iCurrentQuadrant);
         return true;
     case Interface::eButtonB:
         TryClose();

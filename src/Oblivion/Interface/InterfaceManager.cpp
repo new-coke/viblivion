@@ -3088,6 +3088,17 @@ void InterfaceManager::Idle()
         fMouseHeldTime = imouse_held ? fMouseHeldTime + appTimer.GetSeconds() : 0.0f;
         fMouseWheel = (float)pcontrols->GetMouseAxis(3);
 #endif
+#ifndef XENON
+        if (GetEnterStackTop() == Interface::ePersuasionMenu && !Interface::IsConsoleVisible()
+#ifdef TES4_GAMEPAD_UI
+            && !PAD_UI()
+#endif
+        ) {
+            Tile* wheel = Tile::GetMenuByClass(Interface::ePersuasionMenu);
+            if (wheel && static_cast<PersuasionMenu*>(wheel->GetMenu())->HandleWheelMouse(imouse_down != 0, imouse_held != 0))
+                imouse_down = imouse_up = imouse_held = 0;
+        }
+#endif
         Tile*& rOverTile = pOverTileTarget;
         Menu*& rOverMenu = (Menu*&)pOverTileMenu;
         Tile*& rDownTile = pDragOverTileTarget;

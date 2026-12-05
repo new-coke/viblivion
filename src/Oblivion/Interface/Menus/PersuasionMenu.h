@@ -118,6 +118,9 @@ public:
     // FUNCTION PC1.2.1 0x005BE070 XB1.2.1 0x82336DD8 PC1.2 0x005BDF40 PC1.1 0x005AF4D0 PC1.0 0x005AF7F0 XB1.0 ?.
     virtual void AttachTileByID(SInt32 id, Tile* tile);
 
+    // Consume a mouse gesture that began on a wedge, including its release.
+    bool HandleWheelMouse(bool pressed, bool held);
+
     // Click handlers.
     // Plays the spoken reaction for a persuasion result.
     // Name & args & locals src: OR PDB.
@@ -157,7 +160,8 @@ private:
     void Bribe();
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BFB90 XB1.2.1 0x823396C8 PC1.2 0x005BFAD0 PC1.1 0x005B0E20 PC1.0 0x005B1140 XB1.0 ?.
-    void TrySelect();
+    void TrySelect(SInt32 quadrant = -1);
+    SInt32 CursorQuadrant();
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BEB70 XB1.2.1 0x82339C90 PC1.2 0x005BEAB0 PC1.1 0x005AFD50 PC1.0 0x005B0070 XB1.0 ?.
     bool CanPersuade();
@@ -232,6 +236,7 @@ private:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BE870 XB1.2.1 0x82338090 PC1.2 0x005BE7B0 PC1.1 0x005AFAA0 PC1.0 0x005AFDC0 XB1.0 ?.
     static bool CanBribe();
+    bool wheelMouseHeld = false;
 };
 
 // Name src: OR PDB.
