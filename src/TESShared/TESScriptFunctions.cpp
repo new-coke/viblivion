@@ -12006,7 +12006,7 @@ SCRIPT_FUNCTION scriptFunctions[370] = {
 #endif
 };
 
-#define CONSOLE_OP_SHIFT 1
+#define CONSOLE_OP_SHIFT (OBLIVION_VERSION < OBLIVION_1_1_425)
 // Console commands by opcode - 0x100.
 // GLOBAL PC1.2.1 0x00B0B420 XB1.2.1 ? PC1.2 0x00B0B420 PC1.1 0x00ACC4E0 PC1.0 0x00AB6EE0 XB1.0 ?. Name src: OR PDB
 SCRIPT_FUNCTION scriptConsole[270] = {
