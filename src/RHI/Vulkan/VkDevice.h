@@ -387,6 +387,7 @@ struct PipelineKey
     uint8_t writeMask[kMaxRenderTargets];
     uint8_t samples;  // 0 = 1
     uint8_t alphaTest;  // the fragment shader keeps its alpha test (specialization constant 0, kGlslPixelHelpers)
+    uint8_t depthBias;  // static depth bias enable, without VK_EXT_extended_dynamic_state2 (else 0)
 };
 
 struct PipelineKeyHash
@@ -394,6 +395,7 @@ struct PipelineKeyHash
     size_t operator()(const PipelineKey& k) const
     {
         static_assert(sizeof(PipelineKey) % 8 == 0, "PipelineKey is hashed in 8-byte words");
+        static_assert(sizeof(PipelineKey) == 192, "PipelineRecord size: a change invalidates pipelines.manifest");
         const uint64_t* p = (const uint64_t*)&k;
         uint64_t h = 0x9E3779B97F4A7C15ull;
         for (size_t i = 0; i < sizeof(k) / 8; i++)
@@ -473,6 +475,8 @@ struct FrameSlot
     VkDeviceSize ringOffset = 0;
     std::vector<GpuBuffer> overflow;  // extra ring buffers allocated when the ring ran out
     std::vector<std::function<void()>> deferred;  // run when this slot's serial completes
+    std::vector<VkDescriptorPool> samplerPools;  // sampler sets without VK_KHR_push_descriptor; [samplerPool] is current
+    size_t samplerPool = 0;
 };
 
 class VulkanDevice : public Device
@@ -847,6 +851,35 @@ public:
     } m_kPendingClear = {};
     void EndRendering();
     void BeginRenderingIfNeeded();
+    // Without VK_KHR_dynamic_rendering: render pass objects (VkRenderPass.cpp).
+    bool m_bRendering = true;  // VK_KHR_dynamic_rendering
+    bool m_bEds2 = true;       // VK_EXT_extended_dynamic_state2
+    bool m_bPushDescriptors = true;
+    struct RenderPassKey
+    {
+        VkFormat color[kMaxRenderTargets];  // UNDEFINED: unused slot
+        VkFormat depth;
+        uint8_t samples;
+        uint8_t load[kMaxRenderTargets];  // VkAttachmentLoadOp
+        uint8_t depthLoad, stencilLoad, pad;
+    };
+    struct FramebufferKey
+    {
+        VkRenderPass pass;
+        VkImageView views[kMaxRenderTargets + 1];
+        uint32_t width, height;
+    };
+    std::mutex m_kRenderPassMutex;  // pipelines are built on worker threads too
+    std::vector<std::pair<RenderPassKey, VkRenderPass>> m_kRenderPasses;
+    std::mutex m_kFramebufferMutex;  // attachment views die on any thread
+    std::vector<std::pair<FramebufferKey, VkFramebuffer>> m_kFramebuffers;
+    VkRenderPass GetRenderPass(const RenderPassKey& k);
+    VkRenderPass PipelineRenderPass(const PipelineKey& k);
+    VkFramebuffer GetFramebuffer(const FramebufferKey& k, uint32_t uiCount);
+    void BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo);
+    void ForgetAttachmentView(VkImageView hView);
+    void DestroyRenderPasses();
+    VkDescriptorSet AllocSamplerSet();
     VkSurfaceObj* m_apRT[kMaxRenderTargets] = {};
     VkSurfaceObj* m_pDS = nullptr;
     VkSurfaceObj* m_pBackBuffer = nullptr;

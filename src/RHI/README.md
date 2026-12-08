@@ -11,9 +11,13 @@ the exe imports no D3D9 or D3DX DLL.
 
 ## Vulkan backend
 
-Vulkan 1.2 with dynamic rendering, synchronization2 and extended dynamic state 1 and 2 through their extensions on
-every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `VK_KHR_push_descriptor`, and
-`VK_EXT_graphics_pipeline_library` when present. volk loads the loader at run time; VMA allocates memory.
+Vulkan 1.2 with synchronization2 and extended dynamic state through their extensions on every device
+(`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core). Dynamic rendering, extended dynamic state 2,
+`VK_KHR_push_descriptor` and `VK_EXT_graphics_pipeline_library` are used when present; without the first three the
+backend falls back to render pass objects (`VkRenderPass.cpp`), a static depth bias enable and sampler sets from
+per-frame pools, so NVIDIA's 470 driver (Kepler's last, and the last for Windows 7) and AMD's last Windows driver
+for GCN 1-3 run. `VK_RHI_FALLBACK=1` forces all three; `rendering`, `eds2` or `push` force one. volk loads the loader
+at run time; VMA allocates memory.
 
 - `VkInstance.cpp`: instance, adapter/mode queries, format support, the SM3 caps report (ported from DXVK).
 - `VkPlatform*.cpp`: the only window-system code (surface, client size, display modes). Replace with SDL3 for Linux.
@@ -33,7 +37,7 @@ every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `V
   return a cached CPU copy (Gamebryo reads locked memory, which is uncached when mapped) and Unlock writes the range
   directly, or through the staging ring when the GPU may still read it. The copy is kept for buffers locked again.
 - `VkDraw.cpp`: draw-time state: pipeline key, dynamic state (only changed values), uniform blocks (dynamic UBOs in
-  set 1), samplers (push descriptors in set 0), vertex/index binding.
+  set 1), samplers (push descriptors in set 0, or a set from the frame's pools), vertex/index binding.
 - `VkPipelines.cpp`: pipelines. With GPL the vertex/pixel shader parts are compiled when the engine creates the shader
   and a draw only links; a worker thread builds the link-time-optimised pipeline and swaps it in. The pipeline cache
   is saved to `VkShaderCache/pipelines.bin`; a cache whose header names another vendor, device or pipeline-cache UUID

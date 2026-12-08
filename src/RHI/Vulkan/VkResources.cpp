@@ -853,8 +853,11 @@ void TexStorage::DestroyLocked()
         if (v)
         {
             VkImageView h = v;
-            VkDevice hDev = device->m_hDevice;
-            device->DeferAnyThread([=]() { vkDestroyImageView(hDev, h, 0); });
+            VulkanDevice* d = device;
+            device->DeferAnyThread([=]() {
+                d->ForgetAttachmentView(h);
+                vkDestroyImageView(d->m_hDevice, h, 0);
+            });
             v = VK_NULL_HANDLE;
         }
     if (hasImage)

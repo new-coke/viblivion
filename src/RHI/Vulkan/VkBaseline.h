@@ -1,7 +1,8 @@
 // The backend targets Vulkan 1.2 on every device: the instance asks for 1.2, and what it uses beyond 1.2 core
-// (dynamic rendering, synchronization2, extended dynamic state 1 and 2) comes from extensions, also on 1.3+
-// drivers, where 1.3 core names and feature structs are out of reach of a 1.2 application. Serves MoltenVK,
-// NVK on Maxwell and Mesa's dozen as it does desktop drivers.
+// (synchronization2, extended dynamic state 1, and where present dynamic rendering and extended dynamic state 2)
+// comes from extensions, also on 1.3+ drivers, where 1.3 core names and feature structs are out of reach of a 1.2
+// application. Serves MoltenVK, NVK on Maxwell and Mesa's dozen as it does desktop drivers. Dynamic rendering and
+// extended dynamic state 2 are optional for Kepler on NVIDIA's R470 driver and GCN 1-3 on AMD's last Windows driver.
 #pragma once
 
 #include "RHI/Vulkan/VkCommon.h"
@@ -18,9 +19,14 @@ struct Support
     bool bOk = false;            // everything required is there
     bool bMaintenance4 = false;  // optional: relaxed vertex/fragment interface matching
     bool b4444 = false;          // optional: VK_EXT_4444_formats (A4R4G4B4 textures)
+    bool bRendering = false;     // optional: VK_KHR_dynamic_rendering, else render pass objects
+    bool bEds2 = false;          // optional: VK_EXT_extended_dynamic_state2, else depth bias enable is pipeline state
     std::vector<const char*> kExtensions;   // device extensions to enable
     std::string kMissing;        // what is absent when !bOk
 };
+
+// VK_RHI_FALLBACK=1 forces every fallback; a list (rendering,eds2,push) forces those named.
+bool Forced(const char* pName);
 
 // Checks a physical device for the 1.2 baseline and its extensions and features.
 Support Query(VkPhysicalDevice hPhysical);

@@ -94,7 +94,7 @@ struct PipelineDesc
         vp.scissorCount = 1;
         rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         rs.polygonMode = (VkPolygonMode)k.fillMode;
-        rs.depthBiasEnable = VK_FALSE;  // dynamic
+        rs.depthBiasEnable = k.depthBias;  // else dynamic (VK_EXT_extended_dynamic_state2)
         rs.lineWidth = 1.0f;
         ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
         ms.rasterizationSamples = (VkSampleCountFlagBits)(k.samples ? k.samples : 1);
@@ -135,11 +135,20 @@ VkPipeline VulkanDevice::CreateMonolithicPipeline(const PipelineKey& k)
     kDyn.insert(kDyn.end(), std::begin(kDynPreRaster), std::end(kDynPreRaster));
     kDyn.insert(kDyn.end(), std::begin(kDynFragment), std::end(kDynFragment));
     kDyn.insert(kDyn.end(), std::begin(kDynOutput), std::end(kDynOutput));
+    if (!m_bEds2)
+        kDyn.erase(std::find(kDyn.begin(), kDyn.end(), VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE));
     VkPipelineDynamicStateCreateInfo kDynInfo = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     kDynInfo.dynamicStateCount = (uint32_t)kDyn.size();
     kDynInfo.pDynamicStates = kDyn.data();
     VkGraphicsPipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     kInfo.pNext = &d.rendering;
+    if (!m_bRendering)
+    {
+        kInfo.pNext = 0;
+        kInfo.renderPass = PipelineRenderPass(k);
+        if (!kInfo.renderPass)
+            return VK_NULL_HANDLE;
+    }
     kInfo.stageCount = 2;
     kInfo.pStages = d.stages;
     kInfo.pVertexInputState = &d.vi;

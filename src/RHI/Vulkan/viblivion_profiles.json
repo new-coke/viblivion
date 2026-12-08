@@ -4,11 +4,8 @@
         "required": {
             "extensions": {
                 "VK_KHR_swapchain": 1,
-                "VK_KHR_push_descriptor": 1,
-                "VK_KHR_dynamic_rendering": 1,
                 "VK_KHR_synchronization2": 1,
-                "VK_EXT_extended_dynamic_state": 1,
-                "VK_EXT_extended_dynamic_state2": 1
+                "VK_EXT_extended_dynamic_state": 1
             },
             "features": {
                 "VkPhysicalDeviceFeatures": {
@@ -18,17 +15,11 @@
                 "VkPhysicalDeviceVulkan12Features": {
                     "timelineSemaphore": true
                 },
-                "VkPhysicalDeviceDynamicRenderingFeaturesKHR": {
-                    "dynamicRendering": true
-                },
                 "VkPhysicalDeviceSynchronization2FeaturesKHR": {
                     "synchronization2": true
                 },
                 "VkPhysicalDeviceExtendedDynamicStateFeaturesEXT": {
                     "extendedDynamicState": true
-                },
-                "VkPhysicalDeviceExtendedDynamicState2FeaturesEXT": {
-                    "extendedDynamicState2": true
                 }
             },
             "properties": {
@@ -45,9 +36,6 @@
                         "maxClipDistances": 6,
                         "maxImageDimension2D": 4096
                     }
-                },
-                "VkPhysicalDevicePushDescriptorPropertiesKHR": {
-                    "maxPushDescriptors": 20
                 }
             },
             "formats": {
@@ -86,8 +74,7 @@
         },
         "weak_device": {
             "extensions": {
-                "VK_KHR_swapchain": 1,
-                "VK_KHR_push_descriptor": 1
+                "VK_KHR_swapchain": 1
             },
             "features": {
                 "VkPhysicalDeviceFeatures": {
@@ -121,10 +108,10 @@
     },
     "profiles": {
         "VP_VIBLIVION_minimum": {
-            "version": 2,
+            "version": 3,
             "api-version": "1.2.0",
             "label": "Viblivion Vulkan minimum",
-            "description": "What the Vulkan RHI backend requires: Vulkan 1.2 with dynamic rendering, synchronization2 and extended dynamic state 1 and 2 through their extensions on every device (src/RHI/Vulkan/VkBaseline.h), swapchain, push descriptors, clip distances and BCn (until DXT textures are transcoded). Everything else (graphics pipeline libraries, anisotropy, wide lines, maintenance4, 4444 formats, portability subset features) is optional. Unlike VP_KHR_roadmap_2022 it needs no descriptor indexing, no 8192 textures, no sampleRateShading or storage features, but it does need VK_KHR_push_descriptor, which the roadmap profile does not include.",
+            "description": "What the Vulkan RHI backend requires: Vulkan 1.2 with synchronization2 and extended dynamic state through their extensions on every device (src/RHI/Vulkan/VkBaseline.h), swapchain, clip distances and BCn (until DXT textures are transcoded). Everything else (dynamic rendering, extended dynamic state 2, push descriptors, graphics pipeline libraries, anisotropy, wide lines, maintenance4, 4444 formats, portability subset features) is optional. Unlike VP_KHR_roadmap_2022 it needs no descriptor indexing, no 8192 textures, no sampleRateShading or storage features.",
             "contributors": {},
             "history": [
                 {
@@ -138,6 +125,12 @@
                     "date": "2026-12-02",
                     "author": "viblivion",
                     "comment": "Vulkan 1.2 baseline; the 1.3 features through extensions"
+                },
+                {
+                    "revision": 3,
+                    "date": "2026-12-08",
+                    "author": "viblivion",
+                    "comment": "Dynamic rendering, extended dynamic state 2 and push descriptors optional (NVIDIA 470, AMD's last GCN 1-3 driver)"
                 }
             ],
             "capabilities": [
@@ -148,7 +141,7 @@
             "version": 1,
             "api-version": "1.2.0",
             "label": "Viblivion weak-device simulation",
-            "description": "The minimum plus a weak portability device (no fans, no point polygons, no LOD bias, no attribute reads beyond stride, no anisotropy, no GPL), for the Profiles layer to prove the fallbacks.",
+            "description": "The minimum plus a weak portability device (no fans, no point polygons, no LOD bias, no attribute reads beyond stride, no anisotropy, no GPL, no dynamic rendering, extended dynamic state 2 or push descriptors), for the Profiles layer to prove the fallbacks.",
             "contributors": {},
             "history": [
                 {

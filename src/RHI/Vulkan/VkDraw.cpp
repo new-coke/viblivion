@@ -83,7 +83,7 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     for (uint32_t i = 0; i < kNumVSSamplers; i++)
         kBindings.push_back({kBindingVSSampler0 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT, 0});
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+    kSet.flags = m_bPushDescriptors ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0;
     kSet.bindingCount = (uint32_t)kBindings.size();
     kSet.pBindings = kBindings.data();
     if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hSetLayout) != VK_SUCCESS)
@@ -283,6 +283,7 @@ void VulkanDevice::DestroyDrawResources()
         SavePipelineCache();
         vkDestroyPipelineCache(m_hDevice, m_hPipelineCache, 0);
     }
+    DestroyRenderPasses();
     if (m_hPipelineLayout)
         vkDestroyPipelineLayout(m_hDevice, m_hPipelineLayout, 0);
     if (m_hSetLayout)
@@ -293,6 +294,46 @@ void VulkanDevice::DestroyDrawResources()
         vkDestroyDescriptorPool(m_hDevice, m_hUboPool, 0);
     m_kUboSets.clear();
     m_kCompiler.Shutdown();
+}
+
+// Sampler set 0 without VK_KHR_push_descriptor: written once per change, from per-frame pools reset with the frame.
+VkDescriptorSet VulkanDevice::AllocSamplerSet()
+{
+    FrameSlot& f = Frame();
+    for (;;)
+    {
+        if (f.samplerPool == f.samplerPools.size())
+        {
+            const uint32_t kSets = 1024;
+            VkDescriptorPoolSize kSize = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets * kMaxTextureStages};
+            VkDescriptorPoolCreateInfo kPool = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+            kPool.maxSets = kSets;
+            kPool.poolSizeCount = 1;
+            kPool.pPoolSizes = &kSize;
+            VkDescriptorPool hPool = VK_NULL_HANDLE;
+            VkResult r = vkCreateDescriptorPool(m_hDevice, &kPool, 0, &hPool);
+            if (r != VK_SUCCESS)
+            {
+                ReportVkError("vkCreateDescriptorPool(samplers)", r, __FILE__, __LINE__);
+                return VK_NULL_HANDLE;
+            }
+            f.samplerPools.push_back(hPool);
+        }
+        VkDescriptorSetAllocateInfo kAlloc = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        kAlloc.descriptorPool = f.samplerPools[f.samplerPool];
+        kAlloc.descriptorSetCount = 1;
+        kAlloc.pSetLayouts = &m_hSetLayout;
+        VkDescriptorSet hSet = VK_NULL_HANDLE;
+        VkResult r = vkAllocateDescriptorSets(m_hDevice, &kAlloc, &hSet);
+        if (r == VK_SUCCESS)
+            return hSet;
+        if (r != VK_ERROR_OUT_OF_POOL_MEMORY && r != VK_ERROR_FRAGMENTED_POOL)
+        {
+            ReportVkError("vkAllocateDescriptorSets(samplers)", r, __FILE__, __LINE__);
+            return VK_NULL_HANDLE;
+        }
+        f.samplerPool++;  // full: the next pool, made if needed
+    }
 }
 
 // ---- samplers -----------------------------------------------------------------------------------------------------
@@ -747,6 +788,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     k.vs = db.vs->module;
     k.ps = db.ps->module;
     k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
+    k.depthBias = !m_bEds2 && (AsFloat(m_adwRS[D3DRS_DEPTHBIAS]) != 0.0f || AsFloat(m_adwRS[D3DRS_SLOPESCALEDEPTHBIAS]) != 0.0f);
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
     static thread_local const ShaderModule* s_pAttrVS;
     static thread_local VkVertexDeclObj* s_pAttrDecl;
@@ -914,7 +956,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         vkCmdSetStencilWriteMask(hCmd, VK_STENCIL_FACE_FRONT_AND_BACK, ds.stencilMasks[1]);
     if (bAll || ds.stencilMasks[2] != o.stencilMasks[2])
         vkCmdSetStencilReference(hCmd, VK_STENCIL_FACE_FRONT_AND_BACK, ds.stencilMasks[2]);
-    if (bAll || ds.biasEnable != o.biasEnable)
+    if (m_bEds2 && (bAll || ds.biasEnable != o.biasEnable))
         vkCmdSetDepthBiasEnable(hCmd, ds.biasEnable);
     if (bAll || memcmp(ds.bias, o.bias, sizeof(ds.bias)))
         vkCmdSetDepthBias(hCmd, ds.bias[0], 0.0f, ds.bias[1]);
@@ -1137,7 +1179,18 @@ SkipDynamic:
             n++;
             m_akPushed[i] = akImg[i];
         }
-        vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, n, akWrites);
+        if (m_bPushDescriptors)
+            vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, n, akWrites);
+        else
+        {
+            VkDescriptorSet hSet = AllocSamplerSet();
+            if (!hSet)
+                return false;
+            for (uint32_t i = 0; i < n; i++)
+                akWrites[i].dstSet = hSet;
+            vkUpdateDescriptorSets(m_hDevice, n, akWrites, 0, 0);
+            vkCmdBindDescriptorSets(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, 1, &hSet, 0, 0);
+        }
         m_kProf.samplerPushes++;
         m_uiPushedMask = uiSamplerMask;
         m_bPushValid = true;

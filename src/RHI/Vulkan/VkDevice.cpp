@@ -214,6 +214,8 @@ VulkanDevice::~VulkanDevice()
             for (GpuBuffer& b : f.overflow)
                 DestroyBuffer(b);
             DestroyBuffer(f.ring);
+            for (VkDescriptorPool hPool : f.samplerPools)
+                vkDestroyDescriptorPool(m_hDevice, hPool, 0);
             vkDestroyCommandPool(m_hDevice, f.pool, 0);
             vkDestroyFence(m_hDevice, f.fence, 0);
             vkDestroySemaphore(m_hDevice, f.acquire, 0);
@@ -295,6 +297,8 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         error = "missing: " + kCore.kMissing + (k12.timelineSemaphore ? "" : "timelineSemaphore");
         return false;
     }
+    m_bRendering = kCore.bRendering;
+    m_bEds2 = kCore.bEds2;
     baseline::Enable kCoreEnable;
     VkPhysicalDeviceVulkan12Features e12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     e12.timelineSemaphore = VK_TRUE;
@@ -362,7 +366,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     akQueues[1].queueFamilyIndex = m_uiXferFamily;
     akQueues[1].queueCount = 1;
     akQueues[1].pQueuePriorities = afPriority + 1;
-    std::vector<const char*> kExt = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
+    std::vector<const char*> kExt = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     kExt.insert(kExt.end(), kCore.kExtensions.begin(), kCore.kExtensions.end());
     // Graphics pipeline libraries: shaders compile when the engine creates them, draws only link.
     uint32_t uiExtCount = 0;
@@ -381,19 +385,23 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         bHasPriority |= !strcmp(e.extensionName, VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME);
         bHasPageable |= !strcmp(e.extensionName, VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME);
     }
-    if (!bHasSwapchain || !bHasPush)
+    if (!bHasSwapchain)
     {
-        error = !bHasSwapchain ? "VK_KHR_swapchain missing" : "VK_KHR_push_descriptor missing";
+        error = "VK_KHR_swapchain missing";
         return false;
     }
+    m_bPushDescriptors = bHasPush && !baseline::Forced("push");
+    if (m_bPushDescriptors)
+        kExt.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     {
-        // Set 0 pushes 16 pixel + 4 vertex samplers; set 1 holds four dynamic uniform buffers.
+        // Set 0 holds 16 pixel + 4 vertex samplers (pushed where it can be); set 1 four dynamic uniform buffers.
         VkPhysicalDevicePushDescriptorPropertiesKHR kPush = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
         VkPhysicalDeviceProperties2 kP2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         kP2.pNext = &kPush;
         vkGetPhysicalDeviceProperties2(m_hPhysical, &kP2);
         const VkPhysicalDeviceLimits& l = kP2.properties.limits;
-        if (kPush.maxPushDescriptors < 20 || l.maxBoundDescriptorSets < 2 || l.maxDescriptorSetUniformBuffersDynamic < 4 ||
+        if ((m_bPushDescriptors && kPush.maxPushDescriptors < 20) || l.maxBoundDescriptorSets < 2 ||
+            l.maxDescriptorSetUniformBuffersDynamic < 4 ||
             l.maxPerStageDescriptorSamplers < 16 || l.maxVertexInputBindings < 17 || l.maxVertexInputAttributes < 16 ||
             l.maxColorAttachments < kMaxRenderTargets || l.maxClipDistances < 6)
         {
@@ -434,7 +442,9 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     kQuery2.pNext = &kGplQuery;
     vkGetPhysicalDeviceFeatures2(m_hPhysical, &kQuery2);
     const char* pNoGpl = getenv("VK_RHI_NO_GPL");
-    m_bGPL = bHasGPL && bHasLib && kGplQuery.graphicsPipelineLibrary && !(pNoGpl && *pNoGpl == '1');
+    // The libraries would need a render pass before the targets are known, and depth bias enable in the key.
+    m_bGPL = bHasGPL && bHasLib && kGplQuery.graphicsPipelineLibrary && !(pNoGpl && *pNoGpl == '1') && m_bRendering &&
+             m_bEds2;
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT kGplEnable = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
     if (m_bGPL)
     {
@@ -622,6 +632,9 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     StartShaderWorkers();
     StartPrewarm();
     Log("Vulkan: graphics pipeline libraries %s", m_bGPL ? "on" : "off");
+    if (!m_bRendering || !m_bEds2 || !m_bPushDescriptors)
+        Log("Vulkan: fallbacks:%s%s%s", m_bRendering ? "" : " render pass objects;", m_bEds2 ? "" : " static depth bias enable;",
+            m_bPushDescriptors ? "" : " sampler descriptor pools;");
     if (const char* pTrace = getenv("VK_RHI_TRACE_FRAME"))
         m_uiTraceFrame = _strtoui64(pTrace, 0, 10);
     ResetDeviceState(this);
@@ -821,6 +834,9 @@ void VulkanDevice::Submit(bool bPresentWait, VkSemaphore hSignal)
         fn();
     VK_CHECK(vkResetCommandPool(m_hDevice, nf.pool, 0));
     nf.ringOffset = 0;
+    for (VkDescriptorPool hPool : nf.samplerPools)
+        vkResetDescriptorPool(m_hDevice, hPool, 0);
+    nf.samplerPool = 0;
     VkDeviceSize uiOverflow = 0;
     for (GpuBuffer& b : nf.overflow)
     {
@@ -1188,6 +1204,52 @@ VkImageLayout VulkanDevice::SampledLayout(const GpuImage& kImg) const
 
 // ---- render targets -----------------------------------------------------------------------------------------------
 
+// The same pass as a render pass object (no VK_KHR_dynamic_rendering).
+void VulkanDevice::BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo)
+{
+    RenderPassKey rk;
+    FramebufferKey fk;
+    memset(&rk, 0, sizeof(rk));
+    memset(&fk, 0, sizeof(fk));
+    VkClearValue akClear[kMaxRenderTargets + 1] = {};
+    uint32_t n = 0;
+    rk.samples = 1;
+    for (uint32_t i = 0; i < kInfo.colorAttachmentCount; i++)
+    {
+        const VkRenderingAttachmentInfo& a = kInfo.pColorAttachments[i];
+        if (!a.imageView)
+            continue;
+        const GpuImage& img = m_apRT[i]->m_pStorage->img;
+        rk.color[i] = img.format;
+        rk.samples = (uint8_t)img.samples;
+        rk.load[i] = (uint8_t)a.loadOp;
+        akClear[n] = a.clearValue;
+        fk.views[n++] = a.imageView;
+    }
+    if (kInfo.pDepthAttachment)
+    {
+        const GpuImage& img = m_pDS->m_pStorage->img;
+        rk.depth = img.format;
+        rk.samples = (uint8_t)img.samples;
+        rk.depthLoad = (uint8_t)kInfo.pDepthAttachment->loadOp;
+        rk.stencilLoad = (uint8_t)(kInfo.pStencilAttachment ? kInfo.pStencilAttachment->loadOp : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        akClear[n].depthStencil.depth = kInfo.pDepthAttachment->clearValue.depthStencil.depth;
+        if (kInfo.pStencilAttachment)
+            akClear[n].depthStencil.stencil = kInfo.pStencilAttachment->clearValue.depthStencil.stencil;
+        fk.views[n++] = kInfo.pDepthAttachment->imageView;
+    }
+    fk.pass = GetRenderPass(rk);
+    fk.width = kInfo.renderArea.extent.width;
+    fk.height = kInfo.renderArea.extent.height;
+    VkRenderPassBeginInfo kBegin = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    kBegin.renderPass = fk.pass;
+    kBegin.framebuffer = GetFramebuffer(fk, n);
+    kBegin.renderArea = kInfo.renderArea;
+    kBegin.clearValueCount = n;
+    kBegin.pClearValues = akClear;
+    vkCmdBeginRenderPass(hCmd, &kBegin, VK_SUBPASS_CONTENTS_INLINE);
+}
+
 void VulkanDevice::EndRendering()
 {
     if (!m_bInRendering && (m_kPendingClear.colorMask || m_kPendingClear.depth || m_kPendingClear.stencil))
@@ -1200,7 +1262,10 @@ void VulkanDevice::EndRendering()
                 vkCmdEndQuery(Frame().main, m_hOcclusionPool, q->m_kSlots.back());
                 q->m_bOpenSegment = false;
             }
-        vkCmdEndRendering(Frame().main);
+        if (m_bRendering)
+            vkCmdEndRendering(Frame().main);
+        else
+            vkCmdEndRenderPass(Frame().main);
         m_bInRendering = false;
     }
 }
@@ -1296,7 +1361,10 @@ void VulkanDevice::BeginRenderingIfNeeded()
             kInfo.pStencilAttachment = &kStencil;
     }
     g_aStatPasses.fetch_add(1, std::memory_order_relaxed);
-    vkCmdBeginRendering(hCmd, &kInfo);
+    if (m_bRendering)
+        vkCmdBeginRendering(hCmd, &kInfo);
+    else
+        BeginRenderPass(hCmd, kInfo);
     for (VkQueryObj* q : m_kActiveQueries)
         BeginQuerySegment(q);
     m_bInRendering = true;

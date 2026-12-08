@@ -272,6 +272,8 @@ void VulkanDevice::PrewarmMain()
                 PipelineKey k = r.key;
                 k.vs = hVS;
                 k.ps = hPS;
+                if (m_bEds2)
+                    k.depthBias = 0;  // was tail padding in older manifests
                 kReady.push_back(k);
                 kReadyOwners.emplace_back(std::move(kVSOwner), std::move(kPSOwner));
             }
