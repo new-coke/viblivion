@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include "TESShared/BaseFormComponent.h"
+#include "TESShared/PluginFormID.h"
 #include "TESShared/BSSimpleList.h"
 #include "OblivionVersion.h"
 #ifdef XENON
@@ -194,7 +195,7 @@ public:
     }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    void ClearFiles() { pSourceFiles.RemoveAll(); }
+    void ClearFiles();
     TESForm();
     virtual ~TESForm();                                           // 04
     virtual void CopyComponent(BaseFormComponent* apCopyFC);      // 02
@@ -357,9 +358,11 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     UInt32 GetFormID() const { return iFormID; }
 #ifdef TES4_OBSE
-    // OBSE: load-order index of the form's file; 0xFF for forms created in game.
-    UInt8 GetModIndex() const { return (UInt8)(iFormID >> 24); }
-    bool IsCloned() const { return GetModIndex() == 0xFF; }
+    // OBSE uses the logical owner (0xFFFFF for runtime-created forms).
+    // <Modified from original>
+    UInt32 GetModIndex() const { return PluginFormID::Decode(iFormID).slot; }
+    // <Modified from original>
+    bool IsCloned() const { return PluginFormID::IsCreated(iFormID); }
 #endif
     void SetDisabled(bool abDisabled);
 

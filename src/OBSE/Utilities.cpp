@@ -16,11 +16,12 @@ void PrintItemType(TESForm * form)
 	Console_Print("%s (%s)", GetFullName(form), GetObjectClassName(form));
 }
 
+// <Modified from original>
 const char GetSeparatorChar(Script* script)
 {
 	if (IsConsoleMode())
 	{
-		if (script && script->GetModIndex() != 0xFF)
+		if (script && !script->IsCloned())
 			return '|';
 		else
 			return '@';
@@ -29,11 +30,12 @@ const char GetSeparatorChar(Script* script)
 		return '|';
 }
 
+// <Modified from original>
 const char* GetSeparatorChars(Script* script)
 {
 	if (IsConsoleMode())
 	{
-		if (script && script->GetModIndex() != 0xFF)
+		if (script && !script->IsCloned())
 			return "|";
 		else
 			return "@";

@@ -7440,7 +7440,9 @@ bool TESObjectREFR::GetDistant3DDataFromFile(TESFile* apFile, DISTANT_3D_REF_DAT
             {
                 UInt32 irefID = 0;
                 apFile->GetChunkData(irefID);
-                apData->pBaseObj = (TESBoundObject*)TESForm::GetFormByNumericID(irefID);
+                // NAME in a REFR uses this file's master table.
+                TESForm::AddCompileIndex(irefID, apFile);
+                apData->pBaseObj = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(irefID));
                 break;
             }
             case 0x444F4C58:

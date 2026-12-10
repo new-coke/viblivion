@@ -6486,13 +6486,11 @@ bool Main::LoadPluginsFromFile(const char* pPath, const char* pFilename)
     if (pFile)
 #endif
     {
-        while (fgets(acLine, 0x200, pFile))
+        while (fgets(acLine, sizeof(acLine), pFile))
         {
-            UInt32 uiLen = strlen(acLine);
-            if (acLine[0] != '#' && uiLen > 1)
+            acLine[strcspn(acLine, "\r\n")] = '\0';
+            if (acLine[0] && acLine[0] != '#')
             {
-                if (acLine[uiLen - 1] == '\n')
-                    acLine[uiLen - 1] = 0;
                 if (TESFile* pPlugin = pDataHandler->GetListFile(acLine))
                 {
                     pPlugin->SetChecked(true);

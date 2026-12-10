@@ -15,27 +15,30 @@ ModTable& ModTable::Get ()
 	return s_modTable;
 }
 
-bool ModTable::SetAlias (const std::string& name, UInt8 modIndex)
+// <Modified from original>
+bool ModTable::SetAlias (const std::string& name, UInt32 modIndex)
 {
-	if (0xFF == modIndex 
+	if (PluginFormID::Invalid == modIndex
 		|| 0 == modIndex
-		|| 0xFF != GetModIndex (name))
+		|| PluginFormID::Invalid != GetModIndex (name))
 		return false;
 
 	m_aliasMap[name] = modIndex;
 	return true;
 }
 
+// <Modified from original>
 bool ModTable::IsModLoaded (const std::string& name)
 {
 	// loaded, or an alias of a loaded mod
-	return 0xFF != GetModIndex (name);
+	return PluginFormID::Invalid != GetModIndex (name);
 }
 
-UInt8 ModTable::GetModIndex (const std::string& name)
+// <Modified from original>
+UInt32 ModTable::GetModIndex (const std::string& name)
 {
-	UInt8 index = GetModIndexByName (name.c_str ());
-	if (0xFF == index)
+	UInt32 index = GetModIndexByName (name.c_str ());
+	if (PluginFormID::Invalid == index)
 	{
 		AliasMap::const_iterator iter = m_aliasMap.find (name);
 		if (m_aliasMap.end () != iter)
@@ -45,10 +48,11 @@ UInt8 ModTable::GetModIndex (const std::string& name)
 	return index;
 }
 
+// <Modified from original>
 std::string ModTable::GetAlias (const std::string& actualName)
 {
-	UInt8 index = GetModIndex (actualName);
-	if (0xFF != index)
+	UInt32 index = GetModIndex (actualName);
+	if (PluginFormID::Invalid != index)
 		return GetNthModName (index);
 	else
 		return "";

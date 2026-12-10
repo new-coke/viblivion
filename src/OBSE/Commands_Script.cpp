@@ -274,6 +274,7 @@ static bool Cmd_ResetAllVariables_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_GetFormFromMod_Execute(COMMAND_ARGS)
 {
 	char refIDString[0x20] = { 0 };
@@ -283,11 +284,11 @@ static bool Cmd_GetFormFromMod_Execute(COMMAND_ARGS)
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &modName, &refIDString))
 	{
-		UInt8 modIndex = 0xFF;
+		UInt32 modIndex = PluginFormID::Created;
 		if (_stricmp(modName, "NONE"))	// pass "NONE" to look up dynamic form (in savegame)
 		{
 			modIndex = ModTable::Get().GetModIndex(modName);
-			if (modIndex == 0xFF)	// mod not loaded
+			if (modIndex == PluginFormID::Invalid)	// mod not loaded
 				return true;
 		}
 
@@ -295,7 +296,7 @@ static bool Cmd_GetFormFromMod_Execute(COMMAND_ARGS)
 		if(sscanf_s(refIDString, "%x", &refID) == 1)
 		{
 			refID &= 0x00FFFFFF;
-			refID |= (modIndex << 24);
+			refID = PluginFormID::Find(modIndex, refID);
 			DEBUG_PRINT("Fixed refID = %08x", refID);
 
 			TESForm* form = LookupFormByID(refID);

@@ -1,9 +1,11 @@
 #include "OBSE/obse_prefix.h"
+#include "OBSE/Serialization.h"
 #include "OBSE/ScriptUtils.h"
 #include "OBSE/ArrayVar.h"
 #include "OBSE/GameForms.h"
 #include <algorithm>
 #include <format>
+#include <memory>
 
 #if OBLIVION
 #include "OBSE/GameAPI.h"
@@ -121,7 +123,8 @@ bool ArrayElement::SetString(const std::string& str)
 	return true;
 }
 
-bool ArrayElement::SetArray(ArrayID arr, UInt8 modIndex)
+// <Modified from original>
+bool ArrayElement::SetArray(ArrayID arr, UInt32 modIndex)
 {
 	Unset();
 
@@ -476,7 +479,8 @@ void ArrayVar::Pack()
 // ArrayVarMap
 /////////////////////////
 
-UInt8 ArrayVarMap::GetOwningModIndex(ArrayID id)
+// <Modified from original>
+UInt32 ArrayVarMap::GetOwningModIndex(ArrayID id)
 {
 	if (const ArrayVar* arr = Get(id))
 		return arr->m_owningModIndex;
@@ -500,7 +504,8 @@ void ArrayVarMap::Erase(ArrayID toErase)
 	Delete(toErase);
 }
 
-void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
+// <Modified from original>
+void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs)
 {
 #if _DEBUG
 	if (Exists(varID))
@@ -520,7 +525,8 @@ void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
 	}
 }
 
-ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
+// <Modified from original>
+ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt32 modIndex)
 {
 	const auto newVar = new ArrayVar(keyType, bPacked, modIndex);
 	const ArrayID varID = GetUnusedID();
@@ -530,7 +536,8 @@ ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
 	return varID;
 }
 
-ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
+// <Modified from original>
+ArrayID ArrayVarMap::Copy(ArrayID from, UInt32 modIndex, bool bDeepCopy)
 {
 	ArrayVar* src = Get(from);
 	if (!src)
@@ -563,7 +570,8 @@ ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
 	return copyID;
 }
 
-void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt32 referringModIndex)
 {
 	if (*ref == toRef)
 		return;			// already refers to this array
@@ -579,7 +587,8 @@ void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIn
 	}
 }
 		
-void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::RemoveReference(ArrayID* ref, UInt32 referringModIndex)
 {
 	ArrayVar* var = Get(*ref);
 	if (var)
@@ -605,21 +614,24 @@ void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
 	*ref = 0;
 }
 
-void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt32 referringModIndex)
 {
 	ArrayID refID = *ref;
 	AddReference(&refID, toRef, referringModIndex);
 	*ref = refID;
 }
 
-void ArrayVarMap::RemoveReference(double* ref, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::RemoveReference(double* ref, UInt32 referringModIndex)
 {
 	ArrayID refID = *ref;
 	RemoveReference(&refID, referringModIndex);
 	*ref = refID;
 }
 
-ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt8 modIndex)
+// <Modified from original>
+ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt32 modIndex)
 {
 	// keys in slice match those in source unless array packed, in which case they must start at zero
 
@@ -688,7 +700,8 @@ UInt32 ArrayVarMap::SizeOf(ArrayID id)
 	return var ? var->Size() : -1;
 }
 
-ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt8 modIndex)
+// <Modified from original>
+ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt32 modIndex)
 {
 	// returns an array of all the keys
 	ArrayVar* src = Get(id);
@@ -856,7 +869,8 @@ public:
 	}
 };
 
-ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt8 modIndex, Script* comparator)
+// <Modified from original>
+ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt32 modIndex, Script* comparator)
 {
 	// result is a packed integer-based array of the elements in sorted order
 	// if array cannot be sorted we return empty array
@@ -1128,11 +1142,12 @@ void ArrayVarMap::DumpArray(ArrayID toDump)
 	}
 }
 
+// <Modified from original>
 void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 {
 	Clean();
 
-	intfc->OpenRecord('ARVS', kVersion);
+	intfc->OpenRecord('ARVS', 2);
 
 	std::map<UInt32, ArrayVar*> & vars = m_state->vars;
 	for (auto iter = vars.begin(); iter != vars.end(); ++iter)
@@ -1140,8 +1155,40 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 		if (IsTemporary(iter->first))
 			continue;
 
-		intfc->OpenRecord('ARVR', kVersion);
-		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt8));
+		const ArrayVar& array = *iter->second;
+		bool wide = false;
+		uint64_t stringCount = 0;
+		uint64_t recordSize = 18 + uint64_t(array.m_refs.size()) * 4;
+		auto countString = [&](const std::string& str) {
+			wide |= str.size() > UINT16_MAX;
+			++stringCount;
+			recordSize += str.size();
+		};
+		for (const auto& [key, element] : array.m_elements)
+		{
+			if (array.m_keyType == kDataType_String) countString(key.StringKey());
+			else recordSize += sizeof(double);
+			++recordSize; // element type
+			switch (element.DataType())
+			{
+				case kDataType_String: countString(element.Data.str); break;
+				case kDataType_Numeric: recordSize += sizeof(double); break;
+				case kDataType_Form: case kDataType_Array: recordSize += sizeof(UInt32); break;
+			}
+		}
+		const UInt32 lengthBytes = wide ? 4 : 2;
+		if (recordSize + stringCount * lengthBytes > UINT32_MAX)
+		{
+			_MESSAGE("Array %u exceeds the co-save record size limit", iter->first);
+			continue;
+		}
+		auto writeString = [&](const std::string& str) {
+			UInt32 length = static_cast<UInt32>(str.size());
+			intfc->WriteRecordData(&length, lengthBytes);
+			if (length) intfc->WriteRecordData(str.data(), length);
+		};
+		intfc->OpenRecord('ARVR', wide ? kVersion : 2);
+		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt32));
 		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
 		intfc->WriteRecordData(&iter->second->m_keyType, sizeof(UInt8));
 		intfc->WriteRecordData(&iter->second->m_bPacked, sizeof(bool));
@@ -1152,7 +1199,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 			_MESSAGE("ArrayVarMap::Save(): saving array with no references");
 
 		for (UInt32 i = 0; i < numRefs; i++)
-			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt8));
+			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt32));
 
 		UInt32 numElements = iter->second->Size();
 		intfc->WriteRecordData(&numElements, sizeof(UInt32));
@@ -1166,9 +1213,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 				intfc->WriteRecordData(&key.num, sizeof(double));
 			else
 			{
-				auto len = static_cast<UInt16>(key.str.length());
-				intfc->WriteRecordData(&len, sizeof(len));
-				intfc->WriteRecordData(key.str.c_str(), key.str.length());
+				writeString(key.str);
 			}
 
 			intfc->WriteRecordData(&elems->second.m_dataType, sizeof(UInt8));
@@ -1181,9 +1226,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 				}
 				case kDataType_String:
 				{
-				auto len = static_cast<UInt16>(elems->second.Data.str.length());
-					intfc->WriteRecordData(&len, sizeof(len));
-					intfc->WriteRecordData(elems->second.Data.str.c_str(), elems->second.Data.str.length());
+					writeString(elems->second.Data.str);
 					break;
 				}
 				case kDataType_Array:
@@ -1205,9 +1248,10 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 		}
 	}
 
-	intfc->OpenRecord('ARVE', kVersion);
+	intfc->OpenRecord('ARVE', 2);
 }
 
+// <Modified from original>
 void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 {
 	_MESSAGE("Loading array variables");
@@ -1219,194 +1263,99 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 			arrayID,
 			numElements;
 
-	UInt16 strLength{};
-	UInt8 modIndex{}, keyType{};
-	bool bPacked{ false };
-	std::array<char, kMaxMessageLength> buffer{};
-	bool bContinue{ true };
-
 	UInt32 lastIndexRead = 0;
-
-	while (bContinue && intfc->GetNextRecordInfo(&type, &version, &length))
+	while (intfc->GetNextRecordInfo(&type, &version, &length))
 	{
-		switch (type)
+		if (type == 'ARVE') break;
+		if (type != 'ARVR' || version > kVersion) continue;
+		auto read = [&](void* dest, UInt32 size) {
+			if (size > length || intfc->ReadRecordData(dest, size) != size) return false;
+			length -= size;
+			return true;
+		};
+		auto readString = [&](std::string& str) {
+			UInt32 size = 0;
+			if (!read(&size, version >= 3 ? 4 : 2) || size > length) return false;
+			str.resize(size);
+			return !size || read(str.data(), size);
+		};
+
+		const UInt32 indexSize = version >= 2 ? 4 : 1;
+		UInt32 savedOwner = 0;
+		UInt8 keyType, packed;
+		if (!read(&savedOwner, indexSize) || !read(&arrayID, 4) || !read(&keyType, 1) || !read(&packed, 1) ||
+			(keyType != kDataType_Numeric && keyType != kDataType_String)) continue;
+		UInt32 owner = Serialization::ResolveOwnerIndex(savedOwner, indexSize);
+		std::vector<UInt32> refs;
+		UInt32 count = 0;
+		if (version && (!read(&count, 4) || count > length / indexSize)) continue;
+		bool valid = true;
+		for (UInt32 i = 0; i < count; ++i)
 		{
-			case 'ARVE':			//end of block
+			UInt32 saved = 0;
+			if (!read(&saved, indexSize)) { valid = false; break; }
+			UInt32 current = Serialization::ResolveOwnerIndex(saved, indexSize);
+			if (current == PluginFormID::Invalid) continue;
+			refs.push_back(current);
+			if (owner == PluginFormID::Invalid) owner = current;
+		}
+		if (!valid || owner == PluginFormID::Invalid || !read(&numElements, 4)) continue;
+		if (!version) refs.push_back(owner);
+
+		// Publish the array only after the complete record has been read. Nested array
+		// reference counts are restored from their own records.
+		std::unique_ptr<ArrayVar> array(new ArrayVar(keyType, packed != 0, owner));
+		for (UInt32 i = 0; i < numElements && valid; ++i)
+		{
+			ArrayKey key;
+			if (keyType == kDataType_Numeric)
 			{
-				bContinue = false;
-				break;
+				double number;
+				if (!read(&number, sizeof(number))) { valid = false; break; }
+				key = number;
 			}
-			case 'ARVR':
+			else
 			{
-				bool isUnloaded{ false };
-				UInt32 tempRefIdVal{};
-				intfc->ReadRecordData(&modIndex, sizeof(modIndex));
-				if (!intfc->ResolveRefID(modIndex << 24, &tempRefIdVal))
-				{
-					// owning mod was removed, but there may be references to it from other mods
-					// assign ownership to the first mod which refers to it and is still loaded
-					// if no loaded mods refer to it, discard
-					// we handle all of that below
-					_MESSAGE("Mod owning array was removed from load order; will attempt to assign ownership to a referring mod.");
-					modIndex = 0;  //index 0 by itself don't indicate an unloaded mod mod. 
-					isUnloaded = true;  
-				}
-				else
-					modIndex = (tempRefIdVal >> 24);
-
-				intfc->ReadRecordData(&arrayID, sizeof(arrayID));
-				intfc->ReadRecordData(&keyType, sizeof(keyType));
-				intfc->ReadRecordData(&bPacked, sizeof(bPacked));
-
-				// read refs, fix up mod indexes, discard refs from unloaded mods
-				UInt32 numRefs = 0;		// # of references to this array
-				std::vector<UInt8> refs;
-
-				// reference-counting implemented in v1
-				if (version >= 1)
-				{
-					intfc->ReadRecordData(&numRefs, sizeof(numRefs));
-					if (numRefs)
-					{
-						refs.resize(numRefs);
-						UInt32 tempRefID = 0;
-						UInt8 curModIndex = 0;
-						UInt32 refIdx = 0;
-						for (UInt32 i = 0; i < numRefs; i++) 
-						{
-							intfc->ReadRecordData(&curModIndex, sizeof(curModIndex));
-
-							if (intfc->ResolveRefID(curModIndex << 24, &tempRefID)) 
-							{
-								if (isUnloaded) 
-								{
-									modIndex = tempRefID >> 24;
-									_MESSAGE("ArrayID %d was owned by an unloaded mod. Assigning ownership to mod #%d", arrayID, modIndex);
-									isUnloaded = false;
-								}
-								refs[refIdx++] = (tempRefID >> 24);
-							}	
-						}
-
-						numRefs = refIdx;
-					}
-				}
-				else		// v0 arrays assumed to have only one reference (the owning mod)
-				{
-					if (!isUnloaded)		// owning mod is loaded
-					{
-						numRefs = 1;
-						refs.resize(1);
-						refs[0] = modIndex;
-					}
-				}
-				
-				if (isUnloaded && !modIndex )
-				{
-					_MESSAGE("Array ID %d is referred to by no loaded mods. Discarding", arrayID);
-					refs.clear();
-					continue;
-				}
-
-				// record gaps between IDs for easy lookup later in GetUnusedID()
-				lastIndexRead++;
-				while (lastIndexRead < arrayID)
-				{
-					SetIDAvailable(lastIndexRead);
-					lastIndexRead++;
-				}
-				
-				// create array and add to map
-				auto newArr = new ArrayVar(keyType, bPacked, modIndex);
-				Add(newArr, arrayID, numRefs, refs.data());
-				refs.clear();
-
-				// read the array elements			
-				intfc->ReadRecordData(&numElements, sizeof(numElements));
-				for (UInt32 i = 0; i < numElements; i++)
-				{
-					ArrayKey newKey;
-					if (keyType == kDataType_Numeric)
-					{
-						double num;
-						intfc->ReadRecordData(&num, sizeof(double));
-						newKey = num;
-					}
-					else
-					{
-						intfc->ReadRecordData(&strLength, sizeof(strLength));
-						intfc->ReadRecordData(buffer.data(), strLength);
-						buffer[strLength] = 0;
-						newKey = std::string(buffer.data());
-					}
-
-					UInt8 elemType;
-					if (intfc->ReadRecordData(&elemType, sizeof(elemType)) == 0)
-					{
-						_MESSAGE("ArrayVarMap::Load() reading past end of file");
-						return;
-					}
-
-					switch (elemType)
-					{
-						case kDataType_Numeric:
-						{
-							double num;
-							intfc->ReadRecordData(&num, sizeof(num));
-							SetElementNumber(arrayID, newKey, num);
-							break;
-						}
-						case kDataType_String:
-						{
-							intfc->ReadRecordData(&strLength, sizeof(strLength));
-							intfc->ReadRecordData(buffer.data(), strLength);
-							buffer[strLength] = 0;
-							SetElementString(arrayID, newKey, std::string(buffer.data()));
-							break;
-						}
-						case kDataType_Array:
-						{
-							ArrayID id;
-							intfc->ReadRecordData(&id, sizeof(id));
-							if (newArr)
-							{
-								ArrayElement* elem = newArr->Get(newKey, true);
-								if (elem)
-								{
-									elem->m_dataType = kDataType_Array;
-									elem->Data.num = id;
-									elem->m_owningArray = arrayID;
-								}
-							}
-
-							break;
-						}
-						case kDataType_Form:
-						{
-							UInt32 formID;
-							intfc->ReadRecordData(&formID, sizeof(formID));
-							if (!intfc->ResolveRefID(formID, &formID))
-								formID = 0;
-
-							SetElementFormID(arrayID, newKey, formID);
-							break;
-						}
-						default:
-						{
-							_MESSAGE("Unknown element type %d encountered while loading array var, element discarded.", elemType);
-							break;
-						}
-					}
-				}
-
-				break;
+				std::string str;
+				if (!readString(str)) { valid = false; break; }
+				key = str;
 			}
-			default:
+			UInt8 elementType;
+			if (!read(&elementType, 1)) { valid = false; break; }
+			auto& element = array->m_elements[key];
+			element.m_owningArray = arrayID;
+			element.m_dataType = elementType;
+			switch (elementType)
 			{
-				_MESSAGE("Error loading array var map: unexpected chunk type %d", type);
-				break;
+				case kDataType_Numeric: valid = read(&element.Data.num, sizeof(double)); break;
+				case kDataType_String: valid = readString(element.Data.str); break;
+				case kDataType_Array:
+				{
+					UInt32 id = 0;
+					valid = read(&id, 4);
+					element.Data.num = id;
+					break;
+				}
+				case kDataType_Form:
+				{
+					UInt32 id = 0;
+					valid = read(&id, 4);
+					element.Data.formID = 0;
+					if (valid) intfc->ResolveRefID(id, &element.Data.formID);
+					break;
+				}
+				case kDataType_Invalid: break;
+				default: valid = false; break;
 			}
 		}
+		if (!valid || length)
+		{
+			array->m_elements.clear();
+			_MESSAGE("Discarding incomplete or invalid array record %u", arrayID);
+			continue;
+		}
+		while (++lastIndexRead < arrayID) SetIDAvailable(lastIndexRead);
+		Add(array.release(), arrayID, static_cast<UInt32>(refs.size()), refs.data());
 	}
 }
 

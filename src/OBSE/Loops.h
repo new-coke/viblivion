@@ -48,11 +48,11 @@ class ArrayIterLoop : public ForEachLoop
 	ArrayID					m_iterID;
 	ArrayKey				m_curKey;
 	SCRIPT_LOCAL	* m_iterVar;
-	UInt8					m_modIndex;
+	UInt32					m_modIndex;
 
 	void UpdateIterator(const ArrayElement* elem);
 public:
-	ArrayIterLoop(const ForEachContext* context, UInt8 modIndex);
+	ArrayIterLoop(const ForEachContext* context, UInt32 modIndex);
 	virtual ~ArrayIterLoop();
 
 	virtual bool Update(COMMAND_ARGS);

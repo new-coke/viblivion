@@ -224,6 +224,8 @@
 #include "TESShared/TESContainer.h"
 #include "TESShared/TESCreature.h"
 #include "TESShared/TESDataHandler.h"
+#include "TESShared/PluginAssetID.h"
+#include "TESShared/FormSourceFileIndex.h"
 #ifdef XENON
 #include "Oblivion/Misc/XGamerProfile.h"
 #endif
@@ -304,6 +306,7 @@
 #include "TESShared/ThreadSafeStructures.h"
 #include <time.h>
 #include "Types.h"
+#include <cstdlib>
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
@@ -314,6 +317,14 @@
 #include "Oblivion/Misc/XFileCache.h"
 #include "TESShared/TESTerrainLODManager.h"
 #endif
+
+// Stock Oblivion starts allocating at local ID 0x800 within the runtime owner's 24-bit range.
+const UInt32 iNextIDStart = 0xFF000800u;
+
+static inline UInt32 NextCreatedFormID(UInt32 id)
+{
+    return id == 0xFFFFFFFFu ? iNextIDStart : id + 1;
+}
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009DB690 XB1.2.1 ? PC1.2 0x009DB3B0 PC1.1 0x0099E470 PC1.0 0x0099B590 XB1.0 ?.
@@ -387,15 +398,16 @@ void TESDataHandler::AddTopic(TESTopic* pNewTopic)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00446B40 XB1.2.1 ? PC1.2 0x00446DE0 PC1.1 0x00442F50 PC1.0 0x00443080 XB1.0 ?.
+// <Modified from original>
 void TESDataHandler::RemoveIDFromDataHandler(UInt32 aiID)
 {
+    if (aiID < iNextIDStart)
+        return;
 #if OBLIVION_VERSION < OBLIVION_1_2_0416
-    // 1.0 - 1.2.0214 created ids still carry the save's compile index; 1.2.0416 moved them to 0xFF.
-    if (aiID && (aiID >> 24) == iNumCompile && aiID < iNextID && aiID > 0x7FF)
+    if (aiID < iNextID || NextCreatedFormID(aiID) == iNextID)
         iNextID = aiID;
 #else
-    if (aiID && (aiID & 0xFF000000) == 0xFF000000 && aiID == iNextID - 1
-        && (aiID & 0x00FFFFFF) > 0x7FF)
+    if (NextCreatedFormID(aiID) == iNextID)
         iNextID = aiID;
 #endif
 }
@@ -455,10 +467,11 @@ extern SettingT<INISettingCollection> sGMMismatch;
 void (Error)(const char* format, ...);
 
 // FUNCTION PC1.2.1 0x00446D80 XB1.2.1 0x82164220 PC1.2 0x00446FA0 PC1.1 0x00443300 PC1.0 0x00443410 XB1.0 ?.
+// <Modified from original>
 TESDataHandler::TESDataHandler()
     : arrayInteriorCells(0, 1)
 {
-    iNextID = 0x800;
+    iNextID = iNextIDStart;
     iNumCompile = 0;
     pActiveFile = 0;
     bMasterSave = 0;
@@ -617,6 +630,19 @@ bool TESDataHandler::AddFormToDataHandler(TESForm* pNew)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0044F0C0 XB1.2.1 0x82169E60 PC1.2 0x0044F2A0 PC1.1 0x00449C40 PC1.0 0x00449DB0 XB1.0 ?.
+static void ReportPluginReadFailure(TESFile* file)
+{
+    // The retail error handler can exit before flushing its normal diagnostics.
+    char message[512];
+    snprintf(message, sizeof(message), "Unable to read selected plugin '%s' during compilation.", file->GetFilename());
+    if (FILE* log = fopen(GetWarningFileName(), "a"))
+    {
+        fprintf(log, "%s\n", message);
+        fclose(log);
+    }
+    Error("%s", message);
+}
+
 SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForms)
 {
     UInt32 _cA;
@@ -625,7 +651,10 @@ SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForm
     UInt32 icount;
     SInt32 lastPercent;
     if (!file->OpenTES(NiFile::READ_ONLY, false))
-        Warning("DataHandler: internal error");
+    {
+        ReportPluginReadFailure(file);
+        return -1;
+    }
     icount = 1;
     lastPercent = 0;
     pLastLoadedCell = 0;
@@ -859,17 +888,6 @@ TESClass* TESDataHandler::GetClass(UInt32 aiSearchID)
     return dynamic_cast<TESClass*>(GetFormByNumericID(aiSearchID));
 }
 
-// Name src: inferred.
-// FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-static inline UInt32 AdvanceCreatedRefIDInline(UInt32& id)
-{
-    if ((id & 0xFFFFFF) == 0xFFFFFF)
-        id = (id & 0xFF000000) + 0x800;
-    else
-        id++;
-    return id;
-}
-
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0044A270 XB1.2.1 ? PC1.2 0x0044A450 PC1.1 0x00445C20 PC1.0 0x00445D80 XB1.0 ?.
 TESObjectCELL* TESDataHandler::GetCellFromWorldCoord(float afX, float afY, TESWorldSpace* apWorldSpace, bool abCreateCell)
@@ -931,8 +949,14 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         do
         {
             port::PumpLoadWindowEvents();
+            if (kFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                continue;
+#if !defined(_WIN32) || defined(XENON)
+            // POSIX enumeration already stats the target. In particular, avoid
+            // opening a zero-size special file such as a FIFO during discovery.
             if (!kFind.nFileSizeHigh && !kFind.nFileSizeLow)
                 continue;
+#endif
             if (GetListFile(kFind.cFileName))
                 continue;
 #ifdef XENON
@@ -961,6 +985,14 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
 #else
             TESFile* pNew = new TESFile(pdirectory, kFind.cFileName, (NiFile::OpenMode)0);
 #endif
+            // A nonempty plugin can have a zero-length link entry. Use the
+            // opened file's metadata for both the empty-file check and ordering.
+            const WIN32_FIND_DATAA* fileData = pNew->GetFileData();
+            if (!fileData->nFileSizeHigh && !fileData->nFileSizeLow)
+            {
+                delete pNew;
+                continue;
+            }
             // The constructor cached the header. CompileFiles reopens selected plugins.
             pNew->ReleaseFileStream();
             BSSimpleList<TESFile*>* pPrev = 0;
@@ -974,7 +1006,7 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
                 if ((pfile->GetMaster() && pNew->GetMaster()) ||
                     (!pfile->GetMaster() && !pNew->GetMaster()))
                 {
-                    if (CompareFileTime(&pfile->GetFileData()->ftLastWriteTime, &kFind.ftLastWriteTime) >= 0)
+                    if (CompareFileTime(&pfile->GetFileData()->ftLastWriteTime, &fileData->ftLastWriteTime) >= 0)
                     {
                         bInserted = true;
                         pNode->AddHead(pNew);
@@ -1059,15 +1091,18 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
 #if OBLIVION_VERSION < OBLIVION_1_2_0214 // 1.0/1.1: no update-plugin flag
 // Name & args src: OR PDB; args: 1.0 exe (one bool).
 // FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x00449F40 PC1.0 0x0044A0D0 XB1.0 ?.
+// <Modified from original>
 SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly)
 {
     const bool abUpdatePluginOnly = false;
 #else
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0044F3D0 XB1.2.1 0x821683D8 PC1.2 0x0044F5B0 PC1.1 - PC1.0 - XB1.0 -.
+// <Modified from original>
 SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdatePluginOnly)
 {
 #endif
+    const bool initialLoad = !iNumCompile && !abDownloadedContentOnly && !abUpdatePluginOnly && !bSaveLoadGame;
     SetSaveLoad(true);
     if (abDownloadedContentOnly || abUpdatePluginOnly)
         iNumCompile = 0;
@@ -1077,10 +1112,18 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     tes->pInteriorCell = 0;
     tes->InitVars();
     BSSimpleList<TESFile*>* pList = GetFileList();
+    auto readHeader = [&](TESFile* file) {
+        TES_RETURN_CODE result = file->LoadTESInfo();
+        file->CloseTES();
+        if (result == TES_ERROR_NONE) return true;
+        SetSaveLoad(false);
+        ReportPluginReadFailure(file);
+        return false;
+    };
     if (bSaveLoadGame)
     {
         port::PumpLoadWindowEvents();
-        ((TESFile*)pActiveFile)->LoadTESInfo();
+        if (!readHeader((TESFile*)pActiveFile)) return false;
         ((TESFile*)pActiveFile)->GenIndexTable(pList, true);
     }
     for (BSSimpleList<TESFile*>* node = pList; node; node = node->m_pkNext)
@@ -1091,7 +1134,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
         if (!pfile->GetChecked())
             continue;
         port::PumpLoadWindowEvents();
-        pfile->LoadTESInfo();
+        if (!readHeader(pfile)) return false;
         pfile->GenIndexTable(GetFileList(), true);
         if (!pfile->IsFileVersionTooHigh())
         {
@@ -1117,7 +1160,20 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     bool savedWarnings = MessageHandler::QDisableWarningMessageBox();
     bool warned = false;
     MessageHandler::SetDisableWarningMessageBox(true);
-    TESFile** loadedFiles = (TESFile**)pFileIndex;
+    TESFile** loadedFiles = pFileIndex;
+    auto registerFile = [&](TESFile* file) {
+        UInt32 slot = PluginFormID::SlotForOrdinal(iNumCompile);
+        if (slot == PluginFormID::Invalid)
+        {
+            MessageHandler::SetDisableWarningMessageBox(savedWarnings);
+            SetSaveLoad(false);
+            Error("Too many selected files to compile!");
+            return false;
+        }
+        loadedFiles[iNumCompile++] = file;
+        file->SetCompileIndex(slot);
+        return true;
+    };
     for (BSSimpleList<TESFile*>* node = pList; node; node = node->m_pkNext)
     {
         TESFile* pfile = node->m_item;
@@ -1135,41 +1191,38 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
             pActiveFile = pfile;
             continue;
         }
-        loadedFiles[iNumCompile] = pfile;
-        pfile->SetCompileIndex((UInt8)iNumCompile++);
-        if (iNumCompile >= 0xFF)
-            Error("Too many selected files to compile!");
+        if (!registerFile(pfile))
+            return false;
     }
-    iNextID = 0xFF000800;
+    iNextID = iNextIDStart;
     if (warned)
         Warning(sGMMismatch.uValue.str);
     MessageHandler::SetDisableWarningMessageBox(savedWarnings);
-    if (pActiveFile)
-    {
-        loadedFiles[iNumCompile] = (TESFile*)pActiveFile;
-        ((TESFile*)pActiveFile)->SetCompileIndex((UInt8)iNumCompile++);
-        if (iNumCompile >= 0xFF)
-            Error("Too many selected files to compile!");
-    }
+    if (pActiveFile && !registerFile((TESFile*)pActiveFile))
+        return false;
     GenerateDefaultObjects();
-    for (UInt32 index = 0; index >= 0 && index < iNumCompile; index++)
-    {
-        if (!loadedFiles[index]->OpenTES(NiFile::READ_ONLY, false))
-            DataError(DAT_ERROR_FILE_FAILURE);
-        else
-            iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
-    }
+    for (UInt32 index = 0; index < iNumCompile; ++index)
+        iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
     iFormsLoaded = 0;
     bLoadingFiles = true;
-    for (UInt32 index = 0; index >= 0 && index < iNumCompile; index++)
     {
-        bool first = false;
-        if (!index && !abDownloadedContentOnly)
-            first = true;
-        if (!ConstructObjectList(loadedFiles[index], first))
-            DataError(DAT_ERROR_UNKNOWN_FORM);
+        FormSourceFileIndex sourceFileIndex(initialLoad);
+        for (UInt32 index = 0; index < iNumCompile; ++index)
+        {
+            const bool first = index == 0 && !abDownloadedContentOnly;
+            SInt32 result = ConstructObjectList(loadedFiles[index], first);
+            if (result < 0)
+            {
+                bLoadingFiles = false;
+                SetSaveLoad(false);
+                return false;
+            }
+            if (!result)
+                DataError(DAT_ERROR_UNKNOWN_FORM);
+        }
     }
     bLoadingFiles = false;
+    PluginAssetID::IndexAssets(*this);
     for (BSSimpleList<TESRace*>* node = &listRaces; node && node->m_item; node = node->m_pkNext)
         ((TESForm*)node->m_item)->InitItem();
     for (BSSimpleList<TESFaction*>* node = &listFactions; node && node->m_item; node = node->m_pkNext)
@@ -1602,44 +1655,31 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00448D40 XB1.2.1 0x8216B1D8 PC1.2 0x00448F50 PC1.1 0x00443E50 PC1.0 0x00443FA0 XB1.0 ?.
+// <Modified from original>
 #ifdef TES4_PTR64
-UInt32 TESDataHandler::GetNextIDUnlocked()
-{
-    TESForm* form;
-    for (;;)
-    {
-        UInt32 iRetID = iNextID;
-#if OBLIVION_VERSION < OBLIVION_1_2_0416
-        while (TESForm::allForms.GetAt(++iNextID, form));
-        if (!pSaveLoadGame->IsFormIDInChangesMap(iRetID) && !TESForm::allForms.GetAt(iRetID, form))
-#else
-        while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID));
-        if (!TESForm::allForms.GetAt(iRetID, form) && !pSaveLoadGame->IsFormIDInChangesMap(iRetID))
-#endif
-            return iRetID;
-    }
-}
-#endif
-
 UInt32 TESDataHandler::GetNextID()
 {
-#ifdef TES4_PTR64
     TESForm::ScopedAllFormsLock kAllFormsLock;
     return GetNextIDUnlocked();
+}
+
+UInt32 TESDataHandler::GetNextIDUnlocked()
 #else
-    UInt32 iRetID = iNextID;
+UInt32 TESDataHandler::GetNextID()
+#endif
+{
+    const UInt32 firstID = iNextID;
     TESForm* form;
-#if OBLIVION_VERSION < OBLIVION_1_2_0416
-    // 1.0 - 1.2.0214 neither wrap the 24-bit id nor skips ids held by the changes map while advancing.
-    while (TESForm::allForms.GetAt(++iNextID, form));
-    if (pSaveLoadGame->IsFormIDInChangesMap(iRetID) || TESForm::allForms.GetAt(iRetID, form))
-#else
-    while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID));
-    if (TESForm::allForms.GetAt(iRetID, form) || pSaveLoadGame->IsFormIDInChangesMap(iRetID))
-#endif
-        return GetNextID();
-    return iRetID;
-#endif
+    do
+    {
+        const UInt32 id = iNextID;
+        iNextID = NextCreatedFormID(id);
+        if (!TESForm::allForms.GetAt(id, form) && !pSaveLoadGame->IsFormIDInChangesMap(id))
+            return id;
+    } while (iNextID != firstID);
+
+    Error("All runtime-created FormIDs are in use.");
+    std::abort();
 }
 
 // Name src: OR PDB.
@@ -1651,9 +1691,10 @@ inline void TESDataHandler::ClearFileList()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00446B80 XB1.2.1 ? PC1.2 0x00446E10 PC1.1 0x00442F90 PC1.0 0x004430C0 XB1.0 ?.
+// <Modified from original>
 bool TESDataHandler::IsFormIDCreated(UInt32 aiFormID)
 {
-    return aiFormID >= 0xFF000000;
+    return PluginFormID::IsCreated(aiFormID);
 }
 
 // Name & args src: OR PDB.
@@ -1810,6 +1851,7 @@ inline void InventoryChanges::KillTempRef()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004492E0 XB1.2.1 0x821646F0 PC1.2 0x004494C0 PC1.1 0x00444CB0 PC1.0 0x00444DE0 XB1.0 ?.
+// <Modified from original>
 BOOL TESDataHandler::ClearData()
 {
     bClearingData = true;
@@ -2079,6 +2121,8 @@ BOOL TESDataHandler::ClearData()
     for (UInt32 index = 0; index < iNumCompile; index++)
         pFileIndex[index] = 0;
     iNumCompile = 0;
+    PluginAssetID::Clear();
+    PluginFormID::Clear();
     if (!bSaveLoadGame && pActiveFile)
     {
         if (!bMasterSave)
@@ -2087,7 +2131,7 @@ BOOL TESDataHandler::ClearData()
         }
         delete (TESFile*)pActiveFile;
         pActiveFile = 0;
-        iNextID = 0x800;
+        iNextID = iNextIDStart;
     }
     pDoorMarker = 0;
     pMapMarker = 0;
@@ -2139,9 +2183,10 @@ UInt32 TESDataHandler::CountCompiled()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00446B20 XB1.2.1 ? PC1.2 0x00446DC0 PC1.1 0x00442020 PC1.0 0x004420C0 XB1.0 ?.
+// <Modified from original>
 TESFile* TESDataHandler::GetCompiledFile(SInt32 index)
 {
-    if (index >= 0 && (UInt32)index <= 0xFE)
+    if (index >= 0 && (UInt32)index < iNumCompile)
         return ((TESFile**)pFileIndex)[index];
     return 0;
 }
@@ -3981,6 +4026,7 @@ void TESDataHandler::SortInteriorCells()
 // and returns the cell grid coordinates from its XCLC chunk.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004478B0 XB1.2.1 0x821675B0 PC1.2 0x00447AC0 PC1.1 0x00441C50 PC1.0 0x00441CE0 XB1.0 ?.
+// <Modified from original>
 TESWorldSpace* TESDataHandler::GetExtCellDataFromFileByEditorID(const char* apCellID, SInt32& aiOutX, SInt32& aiOutY)
 {
     TESWorldSpace* pcellworld = 0;
@@ -4022,10 +4068,6 @@ TESWorldSpace* TESDataHandler::GetExtCellDataFromFileByEditorID(const char* apCe
                     if (uiType == formEnumString[53].iFormString)
                     {
                         UInt32 iformID = pFORM->iFormID;
-                        TESFile* pformfile = pfile->GetIndexFile((iformID >> 24) + 1);
-                        if (!pformfile)
-                            pformfile = pfile;
-                        iformID = ((UInt32)pformfile->GetCompileIndex() << 24) | (iformID & 0xFFFFFF);
                         pcellworld = dynamic_cast<TESWorldSpace*>(TESForm::GetFormByNumericID(iformID));
                     }
                     else if (uiType == formEnumString[48].iFormString)

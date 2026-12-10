@@ -5,5 +5,6 @@
 #include "OBSE/GameObjects.h"
 
 void Core_PostLoadCallback(bool bLoadSucceeded);
-UInt8 ResolveModIndexForPreload(UInt8 modIndexIn);
+UInt32 ResolveModIndexForPreload(UInt32 index);
+UInt32 ResolveFormIDForPreload(UInt32 id);
 void Init_CoreSerialization_Callbacks();

@@ -217,6 +217,7 @@
 #include "TESShared/TESLight.h"
 #include "TESShared/TESModel.h"
 #include "TESShared/TESNPC.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESObjectAPPA.h"
 #include "TESShared/TESObjectARMO.h"
 #include "TESShared/TESObjectCELL.h"
@@ -466,15 +467,24 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
     if (GetActorValue(ActorValue::VAMPIRISM))
         return 0;
     TESFile* pmaster = GetFile(0);
-    if (!pmaster || !pmaster->GetMaster())
+    if (!pmaster)
         return 0;
     if (aePart > 2)
         return BSFaceGenManager::GetDefaultBaseModulationTexture();
     if ((aePart == 2 && GetSex() != SEX_FEMALE) || (aePart == 1 && GetSex() != SEX_MALE))
         return BSFaceGenManager::GetDefaultBaseModulationTexture();
     char filename[0x104];
-    sprintf(filename, "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), GetFormID(), aePart);
-    NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, 1, 1));
+    auto formatName = [&](UInt32 id) {
+        snprintf(filename, sizeof(filename), "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), id, aePart);
+    };
+    UInt32 assetID = PluginAssetID::ForFace(*this, aePart, [&](UInt32 id) {
+        formatName(id);
+        return FileFinder::pFinder && FileFinder::pFinder->Exist(filename, nullptr, 0, UINT32_MAX);
+    });
+    if (assetID == UINT32_MAX)
+        return pmaster->GetMaster() ? BSFaceGenManager::GetDefaultBaseModulationTexture() : nullptr;
+    formatName(assetID);
+    NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, true, false));
     return spTexture;
 }
 

@@ -2,6 +2,8 @@
 #ifndef GAME_TESSAVELOADGAME_H
 #define GAME_TESSAVELOADGAME_H
 
+class PluginSaveMap;
+
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTLargeArray.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTStringMap.h"
@@ -810,6 +812,7 @@ class Animation;
 // Type location src: OR PDB.
 class TESSaveLoadGame
 {
+    struct SavedGlobals;
     friend class XNotifyListener;
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend class ActiveEffect;
@@ -1439,7 +1442,7 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00464AB0 XB1.2.1 0x82187620 PC1.2 0x00464AE0 PC1.1 0x0045FC10 PC1.0 0x0045FBB0 XB1.0 ?.
-    void SaveHeader(BSFile* apFile, const char* apFileName);
+    void SaveHeader(BSFile* apFile, const char* apFileName, UInt8 majorVersion);
 public:
     // Writes a buffer to the save file, or only counts it when sizing.
 private:
@@ -1454,7 +1457,7 @@ private:
     void SavePluginList(BSFile* apFile);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00462280 XB1.2.1 0x821790D8 PC1.2 0x004622C0 PC1.1 0x0045C3B0 PC1.0 0x0045C350 XB1.0 ?.
-    void SaveGlobalData(BSFile* apFile);
+    void SaveGlobalData(BSFile* apFile, SavedGlobals& globals);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0045FB50 XB1.2.1 0x8217ACE8 PC1.2 0x0045FB90 PC1.1 0x004577B0 PC1.0 0x00457870 XB1.0 ?.
     void SaveFinalData(BSFile* file);
@@ -1517,7 +1520,7 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045C9C0 XB1.2.1 0x8217EA30 PC1.2 0x0045C9D0 PC1.1 0x004549B0 PC1.0 0x00454A90 XB1.0 ?.
-    bool LoadPluginList(BSFile* apFile);
+    bool LoadPluginList(BSFile* apFile, PluginSaveMap& next);
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00462080 XB1.2.1 0x8218B8C8 PC1.2 0x004620C0 PC1.1 0x0045BDF0 PC1.0 0x0045BD90 XB1.0 ?.
@@ -1534,7 +1537,7 @@ private:
     void LoadNumericIDArrays(BSFile* apFile);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00462B20 XB1.2.1 0x82179878 PC1.2 0x00462B60 PC1.1 0x0045CC10 PC1.0 0x0045CBB0 XB1.0 ?.
-    void LoadGlobalData(BSFile* apFile);
+    void LoadGlobalData(BSFile* apFile, const SavedGlobals* extendedWeather);
 public:
     // Remaps a form ID read from the save.
     // Name & args src: OR PDB.
@@ -1606,7 +1609,7 @@ private:
     // Saves the global variables: form id and value of each.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045F820 XB1.2.1 0x8217A918 PC1.2 0x0045F860 PC1.1 0x0045A0D0 PC1.0 0x0045A0A0 XB1.0 ?.
-    void SaveGlobals(BSFile* apFile);
+    void SaveGlobals(BSFile* apFile, SavedGlobals& globals);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0045F970 XB1.2.1 0x8217AA58 PC1.2 0x0045F9B0 PC1.1 0x0045A220 PC1.0 0x0045A1F0 XB1.0 ?.
     void LoadGlobals(BSFile* apFile);
@@ -1698,16 +1701,10 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     bool GetRevertAfter() { return m_iRevertState == 0x60000000 || m_iRevertState == REVERT_FULL; }
 private:
-    UInt8 m_iSavedPluginCount;        // 48. Name src: OR PDB
-public:
-    UInt8 pad49[3];                 // 49. Name src: inferred
-private:
-    UInt8* m_pFileIndexArray;         // 4C save file index -> loaded file index. Name src: OR PDB
+    PluginSaveMap* m_savedPlugins;
 #ifdef TES4_OBSE
 public:
-    // OBSE's ResolveRefID: plugin count of the loaded save and its save index -> loaded index table.
-    UInt8 GetSavedPluginCount() const { return m_iSavedPluginCount; }
-    const UInt8* GetFileIndexArray() const { return m_pFileIndexArray; }
+    UInt32 ResolveSavedPluginIndex(UInt32 slot) const;
 private:
 #endif
     UInt32 m_iQueuedRemoveChanges;  // 50 change flags to clear from the next form loaded. Name src: OR PDB

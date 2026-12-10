@@ -196,6 +196,7 @@ void ImportConsoleCommand(const char* name)
 #define ADD_CMD(x) g_scriptCommands.Add(&kCommandInfo_##x)
 #define ADD_CMD_RET(x, y) g_scriptCommands.Add(&kCommandInfo_##x, y)
 
+// <Modified from original>
 void CommandTable::Init(void)
 {
 	g_consoleCommands.SetBaseID(0x0100);
@@ -2051,6 +2052,7 @@ void CommandTable::Init(void)
 	g_scriptCommands.Replace(opcodeGetDisease, &newgetDisease);   //Ready for the mapping
 	//OBSE 22.10
 	ADD_CMD(sv_PrintBytes);
+	ADD_CMD_RET(GetNthActiveModName, kRetnType_String);
 
 	// in-tree extensions take the place of OBSE plugins
 	g_pluginManager.Init();

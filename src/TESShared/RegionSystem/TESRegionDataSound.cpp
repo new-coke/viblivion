@@ -221,7 +221,18 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
-#include "TESShared/DiskLayout.h"
+#include "TESShared/TESSound.h"
+#include <vector>
+namespace
+{
+    struct RegionSoundFile
+    {
+        UInt32 soundID;
+        UInt32 flags;
+        UInt32 chance;
+    };
+    static_assert(sizeof(RegionSoundFile) == 12, "RDSD uses 12-byte entries");
+}
 
 // FUNCTION PC1.2.1 0x004A55C0 XB1.2.1 ? PC1.2 0x004A53D0 PC1.1 0x0049DFC0 PC1.0 0x0049E0D0 XB1.0 ?.
 TESRegionDataSound::TESRegionDataSound()
@@ -342,48 +353,23 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             apFile->GetChunkData((UInt32&)sounds.eType);
             return true;
         }
-        UInt32 uisize = apFile->GetChunkSize();
-#ifdef TES4_PTR64  // file entries are 12 bytes: sound ID, flags, chance
-        UInt32 uicount = uisize / 12;
-        if (uisize != 4)
+        const UInt32 size = apFile->GetChunkSize();
+        if (size % sizeof(RegionSoundFile)) return false;
+        if (!size) return true;
+        std::vector<RegionSoundFile> entries(size / sizeof(RegionSoundFile));
+        if (!apFile->GetChunkData(entries.data(), size)) return false;
+        for (auto& entry : entries)
         {
-            static const DiskField kFields[] = { TES4_DISK_FIELD(TESRegionSound, pSound, 0),
-                TES4_DISK_FIELD(TESRegionSound, uiFlags, 4), TES4_DISK_FIELD(TESRegionSound, uiChance, 8) };
-            TESRegionSound* tmpArray = new TESRegionSound[uicount];
-            UInt8* pdisk = new UInt8[uicount * 12 + 1];
-            apFile->GetChunkData(pdisk, uicount * 12);
-            for (UInt32 j = 0; j < uicount; j++)
-                DiskToMem(&tmpArray[j], pdisk + j * 12, 12, kFields, TES4_DISK_COUNT(kFields));
-            delete[] pdisk;
-#else
-        UInt32 uicount = uisize / sizeof(TESRegionSound);
-        if (uisize != 4)
-        {
-            TESRegionSound* tmpArray = new TESRegionSound[uicount];
-            apFile->GetChunkData(tmpArray, uicount * sizeof(TESRegionSound));
-#endif
-            UInt32 i = uicount;
-            if (i > 0)
-            {
-                TESRegionSound* entry = tmpArray;
-                do
-                {
-                    TESRegionSound* tmpSound = new TESRegionSound;
-                    *tmpSound = *entry;
-                    if (tmpSound->uiSoundID && pDataHandler->GetSound(tmpSound->uiSoundID))
-                    {
-                        TESSound* ptmpSound = pDataHandler->GetSound(tmpSound->uiSoundID);
-                        tmpSound->pSound = ptmpSound;
-                        sounds.soundList.Append(tmpSound);
-                    }
-                    else
-                        delete tmpSound;
-                    entry++;
-                } while (--i);
-            }
-            delete[] tmpArray;
-            return true;
+            TESForm::AddCompileIndex(entry.soundID, apFile);
+            TESSound* sound = entry.soundID ? pDataHandler->GetSound(entry.soundID) : nullptr;
+            if (!sound) continue;
+            auto* item = new TESRegionSound;
+            item->pSound = sound;
+            item->uiFlags = entry.flags;
+            item->uiChance = entry.chance;
+            sounds.soundList.Append(item);
         }
+        return true;
     }
     return false;
 }

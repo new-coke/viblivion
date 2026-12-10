@@ -20,6 +20,7 @@ namespace port
     };
 
     void SetErrorFromErrno(int aiErrno);
+    BOOL GetDescriptorFileInformation(int fd, const char* path, BY_HANDLE_FILE_INFORMATION* info);
     void UnixToFileTime(time_t aiSec, long aiNsec, FILETIME* apOut);
     void FileTimeToUnix(const FILETIME* apIn, time_t& aiSec, long& aiNsec);
 }

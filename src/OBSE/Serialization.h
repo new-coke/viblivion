@@ -35,6 +35,8 @@ bool	GetNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
 bool	PeekNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
 UInt32	ReadRecordData(void * buf, UInt32 length);
 
+UInt32 ResolveModIndex(UInt32 index);
+UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth);
 bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
 
 // internal event handlers

@@ -1349,6 +1349,7 @@ BSHash** ArchiveManager::AddArchiveToFileList(Archive* apArchive,
                 {
                     const char* pfound = apArchive->GetFileString(
                         idirectoryIndex, fileIndex);
+                    if (!pfound) continue; // Hash-only archives cannot enumerate names.
                     char* pfileName = new char[strlen(apBaseFilename) + strlen(pfound) + 1];
                     strcpy(pfileName, apBaseFilename);
                     strcat(pfileName, pfound);

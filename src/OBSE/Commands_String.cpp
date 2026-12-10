@@ -57,6 +57,7 @@ static bool Cmd_sv_Set_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_sv_Destruct_Execute(COMMAND_ARGS)
 {
     // as of v0017 beta 2, sv_Destruct has 2 different usages:
@@ -68,7 +69,7 @@ static bool Cmd_sv_Destruct_Execute(COMMAND_ARGS)
     {
         result = 0;            //store zero in destructed string_var
         double strID = 0;
-        UInt8 modIndex = 0;
+        UInt32 modIndex = 0;
 
         if (ExtractSetStatementVar(scriptObj, eventList, arg1, &strID, &modIndex))
             g_StringMap.Delete(strID);
@@ -384,6 +385,14 @@ static bool Cmd_GetNthModName_Execute(COMMAND_ARGS)
 
 	AssignToStringVar(PASS_COMMAND_ARGS, modName);
 
+	return true;
+}
+
+static bool Cmd_GetNthActiveModName_Execute(COMMAND_ARGS)
+{
+	UInt32 ordinal;
+	const char* name = ExtractArgs(PASS_EXTRACT_ARGS, &ordinal) ? GetNthActiveModName(ordinal) : "";
+	AssignToStringVar(PASS_COMMAND_ARGS, name);
 	return true;
 }
 
@@ -1187,6 +1196,10 @@ DEFINE_COMMAND(GetNthModName,
 			   0,
 			   1,
 			   kParams_OneInt);
+
+DEFINE_COMMAND(GetNthActiveModName,
+			   returns the active plugin name at a zero-based load-order position,
+			   0, 1, kParams_OneInt);
 
 DEFINE_COMMAND(GetName,
 			   returns the name of an object,

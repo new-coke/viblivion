@@ -108,6 +108,15 @@ Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides
 all of these.
 
+## Generated Oblivion LOD and face textures
+
+The engine resolves generated assets automatically when plugins move. For object LOD it
+matches a mod's placed references in the world and cell, and can rebuild eligible distant
+placements from the active plugins. Face textures are looked up in the defining plugin's
+directory. Mod terrain meshes are checked against the active landscape, including flat tiles.
+For missing or ambiguous distant terrain, the engine caches a coarse tile built from that
+world's landscape elevations, vertex colors, and ground materials for the current session.
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

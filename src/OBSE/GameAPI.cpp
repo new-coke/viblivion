@@ -999,7 +999,8 @@ bool ExtractFormatStringArgs(UInt32 fmtStringPos, char* buffer, const ParamInfo 
 
 // The variable a set statement assigns to, read before the command overwrites it (string_var and array_var IDs
 // are reused). OBSE walked back from the expression in the retail stack; the runner records it instead.
-bool ExtractSetStatementVar(Script* script, ScriptEventList* eventList, const char* scriptDataIn, double* outVarData, UInt8* outModIndex)
+// <Modified from original>
+bool ExtractSetStatementVar(Script* script, ScriptEventList* eventList, const char* scriptDataIn, double* outVarData, UInt32* outModIndex)
 {
 	// called from the set's own expression: the token starts with 'X', or 'r' with dot syntax, and no nested script or
 	// OBSE expression is running
@@ -1041,27 +1042,35 @@ UInt32 GetActiveModCount()
 	return pDataHandler ? pDataHandler->GetCompiledFileCount() : 0;
 }
 
+// <Modified from original>
 const char* GetNthModName(UInt32 modIndex)
 {
-	TESFile* file = (pDataHandler && modIndex < GetActiveModCount()) ? pDataHandler->GetCompiledFile((SInt32)modIndex) : NULL;
+	return GetNthActiveModName(PluginFormID::OrdinalForSlot(modIndex));
+}
+
+const char* GetNthActiveModName(UInt32 ordinal)
+{
+	TESFile* file = ordinal < GetActiveModCount() ? pDataHandler->GetCompiledFile((SInt32)ordinal) : NULL;
 	return file ? file->GetFilename() : "";
 }
 
-UInt8 GetModIndexByName(const char* name)
+// <Modified from original>
+UInt32 GetModIndexByName(const char* name)
 {
 	UInt32 count = GetActiveModCount();
 	for (UInt32 i = 0; i < count; i++)
 	{
 		TESFile* file = pDataHandler->GetCompiledFile((SInt32)i);
 		if (file && !_stricmp(file->GetFilename(), name))
-			return (UInt8)i;
+			return file->GetCompileIndex();
 	}
-	return 0xFF;
+	return PluginFormID::Invalid;
 }
 
-const char* GetModName(UInt8 modIndex)
+// <Modified from original>
+const char* GetModName(UInt32 modIndex)
 {
-	const char* name = modIndex != 0xFF ? GetNthModName(modIndex) : "";
+	const char* name = GetNthModName(modIndex);
 	return name[0] ? name : "Unknown";
 }
 

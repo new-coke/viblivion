@@ -128,6 +128,7 @@ bool TESResponse::TestAudioFullPath(BSStringT<char>& aFullPath, const char* apDi
 // Builds the voice file name "quest_topic_infoID_number" of the response, or "New Response" when it has no number.
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0052E320 XB1.2.1 0x82281960 PC1.2 0x0052E030 PC1.1 0x00522EA0 PC1.0 0x00523300 XB1.0 ?.
+// <Modified from original>
 void TESResponse::GetAudioFilename(TESQuest* apOwnerQuest, TESTopic* apOwnerTopic, TESTopicInfo* apOwnerInfo, BSStringT<char>& aFilename
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
     , UInt32 auiInfoID
@@ -140,9 +141,9 @@ void TESResponse::GetAudioFilename(TESQuest* apOwnerQuest, TESTopic* apOwnerTopi
     if (ucNumber > 0)
     {
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
-        UInt32 uiID = apOwnerInfo->GetFormID() & 0xFFFFFF;
+        UInt32 uiID = PluginFormID::Decode(apOwnerInfo->GetFormID()).local;
 #else
-        UInt32 uiID = auiInfoID ? (auiInfoID & 0xFFFFFF) : (apOwnerInfo->GetFormID() & 0xFFFFFF);
+        UInt32 uiID = auiInfoID ? PluginFormID::Decode(auiInfoID).local : (PluginFormID::Decode(apOwnerInfo->GetFormID()).local);
 #endif
         BSStringT<char> sFormat("%s_%s_%08X_%u");
         aFilename.SPrintF(sFormat.m_data, apOwnerQuest->GetFormEditorID(), apOwnerTopic->GetFormEditorID(), uiID, ucNumber);

@@ -10,76 +10,58 @@
 #include "OBSE/Script.h"
 #include "OBSE/Hooks_Gameplay.h"
 
+#include "TESShared/PluginSaveMap.h"
+
+static PluginSaveMap preloadPlugins;
+static bool havePreloadPlugins = false;
+
+// <Modified from original>
 void SaveModList(OBSESerializationInterface* obse)
 {
-	UInt8 modCount = (UInt8)GetActiveModCount();
-
-	obse->OpenRecord('MODS', 0);
-	obse->WriteRecordData(&modCount, sizeof(modCount));
-	for (UInt32 i = 0; i < modCount; i++)
-	{
-		const char* modName = GetNthModName(i);
-		UInt16 nameLen = strlen(modName);
-		obse->WriteRecordData(&nameLen, sizeof(nameLen));
-		obse->WriteRecordData(modName, nameLen);
-	}
+    obse->OpenRecord('MODS', 1);
+    PluginSaveMap::Write([&](const void* data, UInt32 size) {
+        obse->WriteRecordData(data, size);
+    }, GetActiveModCount(), GetNthActiveModName);
 }
 
-static UInt8	s_preloadModRefIDs[0xFF];
-static UInt8	s_numPreloadMods = 0;
-
-bool ReadModListFromCoSave(OBSESerializationInterface * intfc)
+// <Modified from original>
+bool ReadModListFromCoSave(OBSESerializationInterface* intfc, UInt32 version)
 {
-	_MESSAGE("Reading mod list from co-save");
-
-	char name[0x104] = { 0 };
-	UInt16 nameLen = 0;
-
-	intfc->ReadRecordData(&s_numPreloadMods, sizeof(s_numPreloadMods));
-	for (UInt32 i = 0; i < s_numPreloadMods; i++) {
-		intfc->ReadRecordData(&nameLen, sizeof(nameLen));
-		intfc->ReadRecordData(&name, nameLen);
-		name[nameLen] = 0;
-
-		s_preloadModRefIDs[i] = GetModIndexByName(name);
-	}
-	return true;
+    if (version > 1) return false;
+    return preloadPlugins.Read([&](void* data, UInt32 size) {
+        return intfc->ReadRecordData(data, size) == size;
+    }, version ? PluginSaveMap::Extended : PluginSaveMap::OriginalOBSE, GetModIndexByName);
 }
 
+// <Modified from original>
 bool ReadModListFromSaveGame(const char* path)
 {
-	_MESSAGE("Reading mod list from savegame");
-
-	IFileStream savefile;
-	if (!savefile.Open(path)) {
-		_MESSAGE("Couldn't open .ess file when attempting to read plugin list");
-		return false;
-	}
-	else {
-		static const UInt32 kSaveHeaderSizeOffset = 34;
-		savefile.SetOffset(kSaveHeaderSizeOffset);
-		UInt32 headerSize = savefile.Read32();
-		savefile.SetOffset(headerSize + kSaveHeaderSizeOffset + sizeof(UInt32));
-
-		s_numPreloadMods = savefile.Read8();
-		char pluginName[0x100];
-		for (UInt32 i = 0; i < s_numPreloadMods; i++) {
-			UInt8 nameLen = savefile.Read8();
-			savefile.ReadBuf(pluginName, nameLen);
-			pluginName[nameLen] = 0;
-			_MESSAGE("Save file contains plugin %s", pluginName);
-			s_preloadModRefIDs[i] = GetModIndexByName(pluginName);
-		}
-
-		savefile.Close();
-	}
-
-	return true;
+    IFileStream file;
+    if (!file.Open(path) || file.GetLength() < 38) return false;
+    file.SetOffset(12);
+    UInt8 major = file.Read8();
+    UInt8 minor = file.Read8();
+    if (major > 1) return false;
+    file.SetOffset(minor >= 0x52 ? 34 : 14);
+    UInt32 size = file.Read32();
+    if (size > file.GetRemain()) return false;
+    file.Skip(size);
+    return preloadPlugins.Read([&](void* data, UInt32 length) {
+        if (length > file.GetRemain()) return false;
+        file.ReadBuf(data, length);
+        return true;
+    }, major == 1 ? PluginSaveMap::Extended : PluginSaveMap::OriginalESS, GetModIndexByName);
 }
 
-UInt8 ResolveModIndexForPreload(UInt8 modIndexIn)
+// <Modified from original>
+UInt32 ResolveModIndexForPreload(UInt32 index)
 {
-	return (modIndexIn < s_numPreloadMods) ? s_preloadModRefIDs[modIndexIn] : 0xFF;
+    return havePreloadPlugins ? preloadPlugins.CurrentSlot(index) : PluginFormID::Invalid;
+}
+
+UInt32 ResolveFormIDForPreload(UInt32 id)
+{
+    return havePreloadPlugins ? preloadPlugins.Resolve(id) : 0;
 }
 
 // values of obse global data which can be persisted in the co-savefc0d5400  
@@ -218,12 +200,13 @@ void Core_PostLoadCallback(bool bLoadSucceeded)
 	g_StringMap.PostLoad(bLoadSucceeded);
 }
 
+// <Modified from original>
 void Core_PreloadCallback(void * reserved)
 {
 	// this is invoked only if at least one other plugin registers a preload callback
 	
 	// reset refID fixup table. if save made prior to 0019, this will remain empty
-	s_numPreloadMods = 0;	// no need to zero out table - unloaded mods will be set to 0xFF below
+	havePreloadPlugins = false;
 
 	OBSESerializationInterface* intfc = &g_OBSESerializationInterface;
 
@@ -236,20 +219,20 @@ void Core_PreloadCallback(void * reserved)
 		switch (type) {
 			case 'MODS':
 				// as of 0019 mod list stored in co-save
-				ReadModListFromCoSave(intfc);
+				havePreloadPlugins = ReadModListFromCoSave(intfc, version);
 				break;
 			case 'STVS':
-				if (!s_numPreloadMods) {
+				if (!havePreloadPlugins) {
 					// pre-0019 co-save doesn't contain mod list, read from .ess instead
-					ReadModListFromSaveGame((const char*)reserved);
+					havePreloadPlugins = ReadModListFromSaveGame((const char*)reserved);
 				}
 
 				g_StringMap.Load(intfc);
 				break;
 			case 'ARVS':
-				if (!s_numPreloadMods) {
+				if (!havePreloadPlugins) {
 					// pre-0019 co-save doesn't contain mod list, read from .ess instead
-					ReadModListFromSaveGame((const char*)reserved);
+					havePreloadPlugins = ReadModListFromSaveGame((const char*)reserved);
 				}
 
 				g_ArrayMap.Load(intfc);

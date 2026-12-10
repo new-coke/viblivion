@@ -481,6 +481,7 @@ static bool Cmd_IsModLoaded_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_GetModIndex_Execute(COMMAND_ARGS)
 {
 	char modName[512];
@@ -488,28 +489,23 @@ static bool Cmd_GetModIndex_Execute(COMMAND_ARGS)
 		return true;
 
 	UInt32 modIndex = ModTable::Get().GetModIndex (modName);
-	result = modIndex;
+	result = modIndex == PluginFormID::Invalid ? 255 : modIndex;
 	if (IsConsoleMode())
-		Console_Print("Mod Index: %02X", modIndex);
+		Console_Print("Mod Index: %02X", (UInt32)result);
 
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_ResolveModIndex_Execute(COMMAND_ARGS)
 {
 	UInt32 storedModIndex = -1;
 	result = -1.0;
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &storedModIndex)) {
-		if (storedModIndex < 0xFF) {
-			UInt32 fixedRefID = 0;
-			if (Serialization::ResolveRefID(storedModIndex << 24, &fixedRefID)) {
-				fixedRefID >>= 24;
-				if (fixedRefID != 0xFF) {
-					result = fixedRefID;
-				}
-			}
-		}
+		UInt32 slot = Serialization::ResolveModIndex(storedModIndex);
+		if (slot < PluginFormID::Created)
+			result = slot;
 	}
 
 	if (IsConsoleMode()) {
@@ -526,6 +522,7 @@ static bool Cmd_GetNumLoadedMods_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_GetSourceModIndex_Execute(COMMAND_ARGS)
 {
 	TESForm* form = NULL;
@@ -542,7 +539,7 @@ static bool Cmd_GetSourceModIndex_Execute(COMMAND_ARGS)
 		if (form->IsCloned())
 			result = 0xFF;
 		else
-			result = (UInt8)(form->GetFormID() >> 24);
+			result = form->GetModIndex();
 	}
 
 	return true;
@@ -1064,6 +1061,7 @@ static bool Cmd_SetCameraFOV2_Execute(COMMAND_ARGS) {
 	return true;
 }
 
+// <Modified from original>
 static void GetLoadedType(UInt8 formType, int index, ArrayID arr){
 	if(formType <= kFormType_TOFT){
 		UInt32 idx = 0;
@@ -1074,7 +1072,7 @@ static void GetLoadedType(UInt8 formType, int index, ArrayID arr){
 			unsigned int formID;
 			TESForm* form = NULL;
 			TESForm::allForms.GetNext(pos, formID, form);
-			if(form && form->GetFormType() == formType && (index == -1 || (UInt8)index == (form->GetFormID() >> 24))){
+			if(form && form->GetFormType() == formType && (index == -1 || (UInt32)index == form->GetModIndex())){
 				g_ArrayMap.SetElementFormID(arr, idx, form->GetFormID());
 				idx++;
 			}

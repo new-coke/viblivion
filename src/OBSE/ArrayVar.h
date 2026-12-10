@@ -27,18 +27,19 @@ struct ScriptToken;
 // All array variable operations go through ArrayVarMap interface
 
 /* Serialization layout
-String	::= { UInt16 dataLen; char data[dataLen]; }
+slot    ::= UInt8 in v0/v1, UInt32 in v2/v3
+String	::= { UInt16 dataLen (UInt32 in v3); char data[dataLen]; }
 Element ::= { double num || string str || UInt32 arrayID || UInt32 formID }
 Key		::= { string || double }
 
 	ARVS - empty chunk indicating start of array variables
 		ARVR
-			UInt8	modIndex
+			slot     modIndex
 			UInt32	ID
 			UInt8	keyType
 			bool	packed
 ** v1 **	UInt32  numRefs       <- references to this array (by variables or array element)
-** v1 **	UInt8   refs[numRefs] <- mod indexes of each reference to array; on load, fix up, discard those from unloaded mods
+** v1 **	slot    refs[numRefs] <- mod indexes of each reference to array; on load, fix up, discard those from unloaded mods
 			UInt32	numElements
 			
 			//for each element
@@ -99,7 +100,7 @@ public:
 	bool SetForm(const TESForm* form);
 	bool SetFormID(UInt32 refID);
 	bool SetString(const std::string& str);
-	bool SetArray(ArrayID arr, UInt8 modIndex);	
+	bool SetArray(ArrayID arr, UInt32 modIndex);
 	bool SetNumber(double num);
 	bool Set(const ArrayElement& elem);
 
@@ -123,6 +124,7 @@ public:
 	ArrayKey(const char* _key);
 
 	ArrayType	Key() const	{	return key;	}
+	const std::string& StringKey() const { return key.str; }
 	UInt8		KeyType() const { return keyType; }
 	void		SetNumericKey(double newVal)	{	keyType = kDataType_Numeric; key.num = newVal;	}
 	bool		IsValid() const { return keyType != kDataType_Invalid;	}
@@ -145,14 +147,16 @@ class ArrayVar
 	using AVElementMap = std::map<ArrayKey, ArrayElement>;
 	AVElementMap m_elements;
 	ArrayID				m_ID{};
-	UInt8				m_owningModIndex;
+	UInt32				m_owningModIndex;
 	UInt8				m_keyType{kDataType_Invalid};
 	bool				m_bPacked{false};
-	std::vector<UInt8>	m_refs;		// data is modIndex of referring object; size() is number of references
+	std::vector<UInt32>	m_refs;		// data is modIndex of referring object; size() is number of references
 
 
-	explicit ArrayVar(UInt8 modIndex) : m_owningModIndex(modIndex) { }
-	ArrayVar(UInt32 keyType, bool packed, UInt8 modIndex) : m_owningModIndex(modIndex), m_keyType(static_cast<UInt8>(keyType)), m_bPacked(packed) { }
+	// <Modified from original>
+	explicit ArrayVar(UInt32 modIndex) : m_owningModIndex(modIndex) { }
+	// <Modified from original>
+	ArrayVar(UInt32 keyType, bool packed, UInt32 modIndex) : m_owningModIndex(modIndex), m_keyType(static_cast<UInt8>(keyType)), m_bPacked(packed) { }
 public:
 	~ArrayVar()
 	{
@@ -183,9 +187,9 @@ public:
 class ArrayVarMap : public VarMap<ArrayVar>
 {
 	// this gets incremented whenever serialization format changes
-	static constexpr UInt32 kVersion{ 1 };
+	static constexpr UInt32 kVersion{ 3 }; // v3 uses 32-bit string lengths for large arrays.
 
-	void Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs);
+	void Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs);
 public:
 	enum SortOrder
 	{
@@ -204,18 +208,21 @@ public:
 	void Load(OBSESerializationInterface* intfc);
 	void Clean();
 
-	ArrayID	Create(UInt32 keyType, bool bPacked, UInt8 modIndex);
-	ArrayID CreateArray(UInt8 modIndex) { return Create(kDataType_Numeric, true, modIndex); }
-	ArrayID CreateMap(UInt8 modIndex)	{ return Create(kDataType_Numeric, false, modIndex); }
-	ArrayID CreateStringMap(UInt8 modIndex)	{ return Create(kDataType_String, false, modIndex); }
+	ArrayID	Create(UInt32 keyType, bool bPacked, UInt32 modIndex);
+	// <Modified from original>
+	ArrayID CreateArray(UInt32 modIndex) { return Create(kDataType_Numeric, true, modIndex); }
+	// <Modified from original>
+	ArrayID CreateMap(UInt32 modIndex)	{ return Create(kDataType_Numeric, false, modIndex); }
+	// <Modified from original>
+	ArrayID CreateStringMap(UInt32 modIndex)	{ return Create(kDataType_String, false, modIndex); }
 	
 	// operations on ArrayVars
-	void    AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIndex);
-	void    RemoveReference(ArrayID* ref, UInt8 referringModIndex);
-	void    AddReference(double* ref, ArrayID toRef, UInt8 referringModIndex);
-	void	RemoveReference(double* ref, UInt8 referringModIndex);
-	ArrayID Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy);
-	ArrayID MakeSlice(ArrayID src, const Slice* slice, UInt8 modIndex);
+	void    AddReference(ArrayID* ref, ArrayID toRef, UInt32 referringModIndex);
+	void    RemoveReference(ArrayID* ref, UInt32 referringModIndex);
+	void    AddReference(double* ref, ArrayID toRef, UInt32 referringModIndex);
+	void	RemoveReference(double* ref, UInt32 referringModIndex);
+	ArrayID Copy(ArrayID from, UInt32 modIndex, bool bDeepCopy);
+	ArrayID MakeSlice(ArrayID src, const Slice* slice, UInt32 modIndex);
 	UInt32	GetKeyType(ArrayID id);
 	bool	Exists(ArrayID id);
 	void	Erase(ArrayID toErase);
@@ -223,11 +230,11 @@ public:
 	UInt32	SizeOf(ArrayID id);
 	UInt32  EraseElements(ArrayID id, const ArrayKey& lo, const ArrayKey& hi);	// returns num erased
 	UInt32	EraseAllElements(ArrayID id);
-	ArrayID Sort(ArrayID src, SortOrder order, SortType type, UInt8 modIndex, Script* comparator= nullptr);
+	ArrayID Sort(ArrayID src, SortOrder order, SortType type, UInt32 modIndex, Script* comparator= nullptr);
 	ArrayKey Find(ArrayID toSearch, const ArrayElement& toFind, const Slice* range = nullptr);
 	std::string GetTypeString(ArrayID arr);
-	UInt8	GetOwningModIndex(ArrayID id);
-	ArrayID GetKeys(ArrayID id, UInt8 modIndex);
+	UInt32	GetOwningModIndex(ArrayID id);
+	ArrayID GetKeys(ArrayID id, UInt32 modIndex);
 	bool	HasKey(ArrayID id, const ArrayKey& key);
 	bool	AsVector(ArrayID id, std::vector<const ArrayElement*> &vecOut);
 	bool	SetSize(ArrayID id, UInt32 newSize, const ArrayElement& padWith);

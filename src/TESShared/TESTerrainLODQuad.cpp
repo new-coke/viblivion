@@ -24,6 +24,8 @@
 #include "TESShared/TES.h"
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTerrainLODQuad.h"
+#include "TESShared/PluginAssetID.h"
+#include "TESShared/TerrainLODFallback.h"
 #include "TESShared/TESWorldSpace.h"
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
@@ -37,9 +39,10 @@ SettingT<INISettingCollection> bLODUseCombinedLandNormalMaps("bLODUseCombinedLan
 
 // FUNCTION PC1.2.1 0x004ECC60 XB1.2.1 0x8222E6F0 PC1.2 0x004ECC30 PC1.1 - PC1.0 - XB1.0 -.
 TerrainLODQuadLoadTask::TerrainLODQuadLoadTask(TESTerrainLODQuad* apQuad, SInt32 aiWorldSpace, SInt32 aiX, SInt32 aiY)
-    : QueuedFileEntry(IO_TASK_PRIORITY_MID), bFinishedQueuing(false), iWorldSpaceNumber(aiWorldSpace), iLODX(aiX), iLODY(aiY),
+    : QueuedFileEntry(IO_TASK_PRIORITY_MID), bFinishedQueuing(false), iWorldSpaceNumber(aiWorldSpace), iLODX(aiX), iLODY(aiY), iDiffuseID(aiWorldSpace), iNormalID(aiWorldSpace),
       pLODQuad(apQuad)
 {
+    if (aiWorldSpace == -1) return; // In-memory terrain has no archive entry.
     char acFileName[260];
     sprintf(acFileName, "Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpaceNumber, iLODX, iLODY, 32);
     SetFileName(acFileName);
@@ -117,7 +120,7 @@ inline TESWorldSpace* TESTerrainLODQuad::GetWorldSpace()
 // Name src: EXE.
 // FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x004E28C0 PC1.0 0x004E2AF0 XB1.0 ?.
 TerrainLODQuadLoadTask::TerrainLODQuadLoadTask(SInt32 aiWorldSpace, SInt32 aiX, SInt32 aiY)
-    : iWorldSpaceNumber(aiWorldSpace), iLODX(aiX), iLODY(aiY)
+    : iWorldSpaceNumber(aiWorldSpace), iLODX(aiX), iLODY(aiY), iDiffuseID(aiWorldSpace), iNormalID(aiWorldSpace)
 {
 }
 
@@ -135,14 +138,20 @@ bool TESTerrainLODQuad::BuildMesh()
         SendProgramFlowMessage("TESTerrainLODQuad::BuildMesh(): pQuadRoot = NULL");
         return false;
     }
+    const int x = pQuadRoot->GetXCoord() * 32, y = pQuadRoot->GetYCoord() * 32;
+    const UInt32 meshID = PluginAssetID::ForTerrainTile(*GetWorldSpace(), x, y);
+    if (meshID == UINT32_MAX && !PluginAssetID::HasTerrainLand(GetWorldSpace()->GetFormID(), x, y)) return false;
     if (!g_bLoadTerrainLODSync)
     {
         // 1.0/1.1 load the quad on the background task thread and poll it from here
         eLoadStatus = TQLS_LOADING;
         if (!spLoadTask)
         {
-            spLoadTask = new TerrainLODQuadLoadTask(GetWorldSpace()->GetFormID(),
-                (SInt32)pQuadRoot->GetXCoord() << 5, (SInt32)pQuadRoot->GetYCoord() << 5);
+            spLoadTask = new TerrainLODQuadLoadTask(meshID, x, y);
+            spLoadTask->iDiffuseID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Diffuse);
+            spLoadTask->iNormalID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Normal);
+            if (meshID == UINT32_MAX || spLoadTask->iDiffuseID == -1 || spLoadTask->iNormalID == -1)
+                spLoadTask->fallback = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y);
             BackgroundTaskManager::Get()->AddTask(spLoadTask);
         }
         else if (!spLoadTask->PollFinished())
@@ -158,9 +167,9 @@ bool TESTerrainLODQuad::BuildMesh()
     if (eLoadStatus == TQLS_FREE)
     {
         // the model loader flush builds the quad in place
-        SInt32 iWorldSpace = GetWorldSpace()->GetFormID();
-        SInt32 iX = pQuadRoot->GetXCoord() << 5;
-        SInt32 iY = pQuadRoot->GetYCoord() << 5;
+        SInt32 iWorldSpace = PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32);
+        SInt32 iX = pQuadRoot->GetXCoord() * 32;
+        SInt32 iY = pQuadRoot->GetYCoord() * 32;
         NiPointer<NiTexture> spDiffuse;
         NiPointer<NiTexture> spNormals;
         NiPointer<NiTriStrips> spMesh;
@@ -168,13 +177,17 @@ bool TESTerrainLODQuad::BuildMesh()
         BSStringT<char> sDiffuseFileName;
         BSStringT<char> sNormalFileName;
         sMeshFileName.SPrintF("Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpace, iX, iY, 32);
-        sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iWorldSpace, iX, iY, 32);
-        sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iWorldSpace, iX, iY, 32);
+        sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", PluginAssetID::ForTerrainTile(*GetWorldSpace(), iX, iY, PluginAssetID::Diffuse), iX, iY, 32);
+        sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", PluginAssetID::ForTerrainTile(*GetWorldSpace(), iX, iY, PluginAssetID::Normal), iX, iY, 32);
         spDiffuse = tes->CreateTextureImage(sDiffuseFileName.String(), false, false);
         spNormals = tes->CreateTextureImage(sNormalFileName.String(), false, false);
         StreamHandle kStream;
-        if (kStream.Load(sMeshFileName.String(), 0))
+        if (meshID != UINT32_MAX && kStream.Load(sMeshFileName.String(), 0))
             spMesh = (NiTriStrips*)kStream.pStream->GetObjectAt(0);
+        if (!spMesh || !spDiffuse || !spNormals)
+            if (auto tile = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y))
+                tile->Fill(x, y, spMesh, spDiffuse, spNormals);
+        if (!spMesh) return false;
         BSShaderPPLightingProperty* pProperty = 0;
         NiPointer<NiTexture> spDiffuseTexture;
         NiPointer<NiTexture> spNormalTexture;
@@ -227,12 +240,17 @@ bool TESTerrainLODQuad::BuildMesh()
         SendProgramFlowMessage("TESTerrainLODQuad::BuildMesh(): pQuadRoot = NULL");
         return false;
     }
+    const int x = pQuadRoot->GetXCoord() * 32, y = pQuadRoot->GetYCoord() * 32;
+    const UInt32 meshID = PluginAssetID::ForTerrainTile(*GetWorldSpace(), x, y);
+    if (meshID == UINT32_MAX && !PluginAssetID::HasTerrainLand(GetWorldSpace()->GetFormID(), x, y)) return false;
     if (!spLoadTask)
     {
         eLoadStatus = TQLS_LOADING;
-        TerrainLODQuadLoadTask* pTask = new TerrainLODQuadLoadTask(this,
-            GetWorldSpace()->GetFormID(),
-            (SInt32)pQuadRoot->GetXCoord() << 5, (SInt32)pQuadRoot->GetYCoord() << 5);
+        TerrainLODQuadLoadTask* pTask = new TerrainLODQuadLoadTask(this, meshID, x, y);
+        pTask->iDiffuseID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Diffuse);
+        pTask->iNormalID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Normal);
+        if (meshID == UINT32_MAX || pTask->iDiffuseID == -1 || pTask->iNormalID == -1)
+            pTask->fallback = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y);
         spLoadTask = pTask;
         spLoadTask->QueueMe();
     }
@@ -245,7 +263,7 @@ bool TESTerrainLODQuad::BuildMesh()
 void TESTerrainLODQuad::FinishedLoading()
 {
     pQuadMesh = (NiAVObject*)(NiTriStrips*)spLoadTask->GetMesh();
-    eLoadStatus = TQLS_LOADED;
+    eLoadStatus = pQuadMesh ? TQLS_LOADED : TQLS_EMPTY;
     spLoadTask = 0;
 }
 
@@ -341,12 +359,12 @@ void TerrainLODQuadLoadTask::QueueMe()
     char pstandardizedDiffuseTextureFileName[260];
     char pstandardizedNormalTextureFileName[260];
     char pnormalTextureFileName[260];
-    sprintf(pdiffuseTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
-    sprintf(pnormalTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
+    sprintf(pdiffuseTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iDiffuseID, iLODX, iLODY, 32);
+    sprintf(pnormalTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iNormalID, iLODX, iLODY, 32);
     StandardizeTexturePath(pdiffuseTextureFileName, pstandardizedDiffuseTextureFileName);
     StandardizeTexturePath(pnormalTextureFileName, pstandardizedNormalTextureFileName);
-    pModelLoader->QueueTexture(pstandardizedDiffuseTextureFileName, (IO_TASK_PRIORITY)GetPriority(), this);
-    pModelLoader->QueueTexture(pstandardizedNormalTextureFileName, (IO_TASK_PRIORITY)GetPriority(), this);
+    if (iDiffuseID != -1) pModelLoader->QueueTexture(pstandardizedDiffuseTextureFileName, (IO_TASK_PRIORITY)GetPriority(), this);
+    if (iNormalID != -1) pModelLoader->QueueTexture(pstandardizedNormalTextureFileName, (IO_TASK_PRIORITY)GetPriority(), this);
     bFinishedQueuing = true;
     CheckFinished();
 }
@@ -371,12 +389,12 @@ void TerrainLODQuadLoadTask::CheckFinished()
     {
         if (GetTaskPending())
         {
-            sprintf(pdiffuseTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
-            sprintf(pnormalTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
+            sprintf(pdiffuseTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iDiffuseID, iLODX, iLODY, 32);
+            sprintf(pnormalTextureFileName, "Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iNormalID, iLODX, iLODY, 32);
             StandardizeTexturePath(pdiffuseTextureFileName, pstandardizedDiffuseTextureFileName);
             StandardizeTexturePath(pnormalTextureFileName, pstandardizedNormalTextureFileName);
-            spDiffuse = spTexturePalette->GetTexture(pstandardizedDiffuseTextureFileName, 0);
-            spNormals = spTexturePalette->GetTexture(pstandardizedNormalTextureFileName, 0);
+            if (iDiffuseID != -1) spDiffuse = spTexturePalette->GetTexture(pstandardizedDiffuseTextureFileName, 0);
+            if (iNormalID != -1) spNormals = spTexturePalette->GetTexture(pstandardizedNormalTextureFileName, 0);
             GetIOManager()->AddTask(this);
         }
         else
@@ -393,13 +411,14 @@ void TerrainLODQuadLoadTask::CheckFinished()
 // FUNCTION PC1.2.1 0x004ED0D0 XB1.2.1 0x8222EB68 PC1.2 0x004ED0A0 PC1.1 0x004E3310 PC1.0 0x004E3540 XB1.0 ?.
 void TerrainLODQuadLoadTask::Run()
 {
+    if (iWorldSpaceNumber == -1) return;
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     BSStringT<char> sMeshFileName;
     BSStringT<char> sDiffuseFileName;
     BSStringT<char> sNormalFileName;
     sMeshFileName.SPrintF("Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpaceNumber, iLODX, iLODY, 32);
-    sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
-    sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iWorldSpaceNumber, iLODX, iLODY, 32);
+    sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iDiffuseID, iLODX, iLODY, 32);
+    sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iNormalID, iLODX, iLODY, 32);
     spDiffuse = tes->CreateTextureImage(sDiffuseFileName.String(), false, false);
     spNormals = tes->CreateTextureImage(sNormalFileName.String(), false, false);
     BSStream stream;
@@ -410,8 +429,8 @@ void TerrainLODQuadLoadTask::Run()
 #else
     BSFile* pfile = GetFile(ARCHIVE_TYPE_INDEX_MESHES, ARCHIVE_TYPE_MESHES);
     BSStream stream;
-    if (stream.Load(GetFileName(), pfile))
-        spMesh = (NiTriStrips*)stream.GetObjectAt(0);
+    if (stream.Load(GetFileName(), pfile) && stream.GetObjectCount())
+        spMesh = dynamic_cast<NiTriStrips*>(stream.GetObjectAt(0));
 #endif
 }
 
@@ -420,9 +439,8 @@ void TerrainLODQuadLoadTask::Run()
 // FUNCTION PC1.2.1 0x004ED1B0 XB1.2.1 0x8222EC20 PC1.2 0x004ED180 PC1.1 0x004E2B00 PC1.0 0x004E2D30 XB1.0 ?.
 void TerrainLODQuadLoadTask::Finish()
 {
-#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    if (fallback) fallback->Fill(iLODX, iLODY, spMesh, spDiffuse, spNormals);
     if (spMesh)
-#endif
     {
         BSShaderPPLightingProperty* pProperty = 0;
         NiPointer<NiTexture> spDiffuseTexture;
@@ -457,8 +475,11 @@ void TerrainLODQuadLoadTask::Finish()
         }
     }
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
-    ((NiAVObject*)(NiTriStrips*)spMesh)->UpdateProperties();
-    ((NiAVObject*)(NiTriStrips*)spMesh)->Update(0.0f, true);
+    if (spMesh)
+    {
+        ((NiAVObject*)(NiTriStrips*)spMesh)->UpdateProperties();
+        ((NiAVObject*)(NiTriStrips*)spMesh)->Update(0.0f, true);
+    }
     pLODQuad->FinishedLoading();
 #endif
 }
@@ -527,7 +548,6 @@ SInt32 TESTerrainLODQuad::SelectMeshes(NiNode* apParentNode, float afDistance, N
             Warning("TESTerrainLODQuad::BuildMesh() failed for %i,%i.", (SInt32)pQuadRoot->GetXCoord(), (SInt32)pQuadRoot->GetYCoord());
         if (!pQuadMesh)
             return 0;
-        ((NiAVObject*)(NiRefObject*)pQuadMesh)->SetTranslate(this->fXoffset, this->fYoffset, 0.0f);
     }
     if (eLoadStatus == TQLS_LOADED || eLoadStatus == TQLS_TOBEFREED)
     {
@@ -544,12 +564,12 @@ SInt32 TESTerrainLODQuad::SelectMeshes(NiNode* apParentNode, float afDistance, N
     BSStringT<char> sMeshFileName;
     BSStringT<char> sDiffuseFileName;
     BSStringT<char> sNormalFileName;
-    SInt32 iWorldSpace = GetWorldSpace()->GetFormID();
-    SInt32 iX = pQuadRoot->GetXCoord() << 5;
-    SInt32 iY = pQuadRoot->GetYCoord() << 5;
+    SInt32 iWorldSpace = PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32);
+    SInt32 iX = pQuadRoot->GetXCoord() * 32;
+    SInt32 iY = pQuadRoot->GetYCoord() * 32;
     sMeshFileName.SPrintF("Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpace, iX, iY, 32);
-    sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", iWorldSpace, iX, iY, 32);
-    sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", iWorldSpace, iX, iY, 32);
+    sDiffuseFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i.dds", PluginAssetID::ForTerrainTile(*GetWorldSpace(), iX, iY, PluginAssetID::Diffuse), iX, iY, 32);
+    sNormalFileName.SPrintF("Textures\\LandscapeLOD\\Generated\\%i.%02i.%02i.%i_FN.dds", PluginAssetID::ForTerrainTile(*GetWorldSpace(), iX, iY, PluginAssetID::Normal), iX, iY, 32);
     PreloadFile(sMeshFileName.String(), ARCHIVE_TYPE_INDEX_MESHES);
     PreloadFile(sDiffuseFileName.String(), ARCHIVE_TYPE_INDEX_TEXTURES);
     PreloadFile(sNormalFileName.String(), ARCHIVE_TYPE_INDEX_TEXTURES);
