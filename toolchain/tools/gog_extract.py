@@ -372,10 +372,16 @@ def extract(installer, dest, force, ctl):
     return dest
 
 
+def tidy(path):
+    """path with the home folder shown as ~, for messages; every path read back goes through expanduser."""
+    home = os.path.expanduser('~')
+    return '~' + path[len(home):] if path == home or path.startswith(home + os.sep) else path
+
+
 def next_steps(dest):
     if game_binary(dest):
-        return f'Oblivion is ready in {dest}. Run Oblivion64 there to play.'
-    return f'Oblivion is ready in {dest}. Extract the viblivion release archive into it, then run Oblivion64.'
+        return f'Oblivion is ready in {tidy(dest)}. Run Oblivion64 there to play.'
+    return f'Oblivion is ready in {tidy(dest)}. Extract the viblivion release archive into it, then run Oblivion64.'
 
 
 # --- Window ------------------------------------------------------------------------------------------------------
@@ -418,8 +424,9 @@ def pick(kind, start):
         return {'error': 'No file picker here (install zenity or kdialog): type or paste the path instead.'}
     r = subprocess.run(cmd, capture_output=True, text=True)
     path = r.stdout.strip()
-    return {'path': path.rstrip('/') if kind == 'folder' and len(path) > 1 else path} if r.returncode == 0 and path \
-        else {}
+    if r.returncode or not path:
+        return {}
+    return {'path': tidy(path.rstrip('/') if kind == 'folder' and len(path) > 1 else path)}
 
 
 def inspect(installer, dest):
@@ -497,7 +504,7 @@ def serve(installer, dest, force, open_window=True):
     """Serves the window on 127.0.0.1 until it has been closed for a while and nothing is running."""
     token = secrets.token_urlsafe(24)
     ui = {'job': None, 'seen': time.time() + 60}   # a minute for the window to open
-    defaults = {'installer': installer or '', 'dest': dest, 'force': force}
+    defaults = {'installer': tidy(os.path.abspath(installer)) if installer else '', 'dest': tidy(dest), 'force': force}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
