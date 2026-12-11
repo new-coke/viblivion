@@ -27,6 +27,10 @@ xattr -dr com.apple.quarantine /path/to/that/folder
 
 Extract into your Oblivion folder and run ./Oblivion64. Needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later.
 
+### GOG on Linux and macOS
+
+GOG's installer only runs on Windows. Extract the archive into an empty folder and run `./extract-gog.py` there (on macOS, double-click `Install from GOG.command`), then pick the offline installer's `setup_*.exe`, with its `.bin` parts beside it. It installs the game into that folder. Needs [innoextract](https://constexpr.org/innoextract/): `brew install innoextract` or `sudo apt install innoextract`.
+
 ### Switch (Atmosphere)
 
 Extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew Menu, opened by holding R while starting a game.

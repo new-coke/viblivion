@@ -103,6 +103,12 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
   Menu, opened by holding R while starting a game.
 
+GOG's installer only runs on Windows. On Linux and macOS, extract the release archive into an empty folder and run
+extract-gog.py there (on macOS, double-click Install from GOG.command). Pick the offline installer's setup_*.exe, with
+its setup_*-1.bin and -2.bin parts beside it, and it installs the game into that folder, along with the installer's
+Plugins.txt, which turns the DLCs on. It needs innoextract (brew install innoextract, apt install innoextract), and
+./extract-gog.py --check setup_*.exe verifies a download without extracting it.
+
 Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam
 Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides

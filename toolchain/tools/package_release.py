@@ -10,6 +10,8 @@
 # any other Homebrew dylib the binary links, with install names rewritten to @loader_path.
 # Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
+# Linux and macOS also get extract-gog.py (toolchain/tools/gog_extract.py), which installs the game from GOG's
+# offline installer, and macOS a double-clickable "Install from GOG.command" that runs it.
 # Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 
@@ -37,6 +39,10 @@ Needs the original 2006 Oblivion, not Oblivion Remastered.
      tar -xzf viblivion-{version}-{platform}.tar.gz -C /path/to/Oblivion
 2. Run ./Oblivion64 in that folder.
 
+From GOG: extract this archive into an empty folder and run ./extract-gog.py there. Pick the offline installer's
+setup_*.exe (its setup_*-1.bin, -2.bin parts beside it) and it installs the game into that folder. Needs python3
+and innoextract (sudo apt install innoextract, or your distribution's package).
+
 Saves are the original game's in a Steam install (its Proton prefix), otherwise in the game folder.
 Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
 """,
@@ -48,6 +54,10 @@ Needs the original 2006 Oblivion, not Oblivion Remastered.
 2. Run this once in Terminal:
      xattr -dr com.apple.quarantine /path/to/that/folder
 3. Double-click Oblivion64.
+
+From GOG: extract this archive into an empty folder, do step 2, then double-click "Install from GOG.command". Pick
+the offline installer's setup_*.exe (its setup_*-1.bin, -2.bin parts beside it) and it installs the game into that
+folder. Needs innoextract: brew install innoextract.
 
 Saves go in the game folder. Needs macOS 13.3 or newer.
 """,
@@ -212,6 +222,14 @@ def main():
             else:
                 copy(f, os.path.join(stage, leaf))
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
+        if family != 'windows':   # the GOG installer runs on Windows; elsewhere this unpacks it
+            gog = os.path.join(stage, 'extract-gog.py')
+            shutil.copyfile(os.path.join(TC, 'tools', 'gog_extract.py'), gog)
+            os.chmod(gog, 0o755)
+        if family == 'macos':
+            cmd = os.path.join(stage, 'Install from GOG.command')
+            open(cmd, 'w', newline='\n').write('#!/bin/sh\ncd "$(dirname "$0")" && exec /usr/bin/python3 extract-gog.py\n')
+            os.chmod(cmd, 0o755)
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
             HOW_TO[family].format(version=a.version, platform=a.platform))
 

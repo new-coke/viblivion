@@ -1,0 +1,52 @@
+# Tests toolchain/tools/gog_extract.py, which the Linux and macOS archives ship as extract-gog.py, on the Python
+# players run it with (Ubuntu 22.04's, the release container's, and macOS's own /usr/bin/python3) against a stand-in
+# innoextract, checks that package_release.py puts it in the Linux archive, and that the real innoextract from apt
+# and Homebrew is found and new enough.
+name: gog-extract
+
+on:
+  pull_request:
+    paths:
+      - toolchain/tools/gog_extract.py
+      - toolchain/tools/package_release.py
+      - toolchain/tests/gog_extract_test.py
+      - .github/workflows/gog-extract.yml
+  push:
+    branches: [main]
+    paths:
+      - toolchain/tools/gog_extract.py
+      - toolchain/tools/package_release.py
+      - toolchain/tests/gog_extract_test.py
+      - .github/workflows/gog-extract.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python: python3
+            innoextract: sudo apt-get update && sudo apt-get install -y --no-install-recommends innoextract
+          - os: macos-15
+            python: /usr/bin/python3
+            innoextract: brew install innoextract
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.innoextract }}
+      - run: ${{ matrix.python }} --version && innoextract --version | head -1
+      - run: ${{ matrix.python }} -I -W error::ResourceWarning toolchain/tests/gog_extract_test.py -v
+        env:
+          GOG_TEST_REAL_INNOEXTRACT: 1
