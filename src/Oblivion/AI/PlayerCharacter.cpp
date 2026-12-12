@@ -10993,6 +10993,10 @@ void PlayerCharacter::UpdateCamera(bool abForce)
         s_kGrassPos = NiPoint3(currentPos.x, currentPos.y, 0.0f);
         s_kGrassDir = kcurDir;
     }
+#ifdef TES4_FPS_UNLOCK
+    else if (TESTerrainLODManager::QGrassPending())
+        TESTerrainLODManager::UpdateGrass(currentPos, kcurDir, fHalfFov - 0.25);   // far grass left for this frame
+#endif
 }
 
 // FUNCTION PC1.2.1 0x0065DE30 XB1.2.1 0x82425758 PC1.2 0x0065D8E0 PC1.1 0x0064AEF0 PC1.0 0x0064B180 XB1.0 ?.

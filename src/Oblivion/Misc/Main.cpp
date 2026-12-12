@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef TES4_FPS_UNLOCK
+#include "TESShared/FarDetail.h"
+#endif
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -2614,6 +2617,9 @@ void Main::OnIdle()
     if (!Interface::GetMenuMode() && !pPlayer->GetLoadingFromMainMenu())
     {
         tes->UpdateCurrentGridCell(&pPlayer->GetData()->Location, true);
+#ifdef TES4_FPS_UNLOCK
+        FarDetail::Update();
+#endif
         TESWorldSpace* pWorld;
         if ((tes->bRunningCellTests || tes->CellTestRunning2()) && !tes->GetInterior()
             && (pWorld = tes->GetWorldSpace(), pPlayer->GetWorldSpace() != pWorld))

@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectCELL.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef TES4_FPS_UNLOCK
+#include "TESShared/FarDetail.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionFilter.h"
@@ -3548,6 +3551,9 @@ float GetDistanceBetweenPoints(float afX1, float afY1, float afX2, float afY2)
 // FUNCTION PC1.2.1 0x004D63A0 XB1.2.1 0x8220C978 PC1.2 0x004D6410 PC1.1 0x004CC9B0 PC1.0 0x004CCB40 XB1.0 ?.
 void TESObjectCELL::AttachToWorld(NiNode* apRoot)
 {
+#ifdef TES4_FPS_UNLOCK
+    FarDetail::ReleaseCell(this);   // out of the far detail ring, as the buffer had it
+#endif
     NiNode* proot = Load3D();
     SetState((CELL_STATE)5);
     apRoot->AttachChild(proot, true);

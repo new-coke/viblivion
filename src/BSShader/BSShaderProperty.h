@@ -1738,6 +1738,17 @@ public:
     // Name & args src: FNV PDB.
     // FUNCTION PC1.2.1 0x007C3AB0 XB1.2.1 0x826D5E08 PC1.2 0x007D24D0 PC1.1 0x00863330 PC1.0 0x00863200 XB1.0 ?.
     static void RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY);
+#ifdef TES4_FPS_UNLOCK
+    // Port: index of the built terrain chunks (far grass covers hundreds of them, so the per-type chunk lists
+    // are no longer searched). A chunk is listed once its grass is built, with its cell and density level;
+    // a chunk built with no blades is listed too, so it is not rebuilt every update.
+    static void IndexAddChunk(UInt32 aiGrassID, long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY);
+    // The density level a chunk was built at, or -1 when it is not built.
+    static SInt32 QChunkLevel(long alTerrainChunkSeed);
+    // Marks a chunk built (at a density level) once all its grass types were placed.
+    static void SetChunkLevel(long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY, SInt32 aiLevel);
+    static void IndexClear();
+#endif
 };
 
 // CLASS SpeedTreeShaderLightingProperty. Name src: EXE

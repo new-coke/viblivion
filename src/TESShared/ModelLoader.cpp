@@ -382,6 +382,10 @@ SettingT<INISettingCollection> fLODBoundRadiusMult("fLODBoundRadiusMult:LOD", 3.
 // DEST PC1.2.1 0x00A17C90 XB1.2.1 ? PC1.2 0x00A179B0 PC1.1 0x009EFD60 PC1.0 0x009DE710 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B05150 XB1.2.1 ? PC1.2 0x00B05150 PC1.1 0x00AED064 PC1.0 0x00AD700C XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> fLODFadeOutPercent("fLODFadeOutPercent:LOD", 0.9f);
+#ifdef TES4_FPS_UNLOCK
+// [LOD] fLODFadeMinDistance (port): the shortest fade range of a model, before the LOD fade slider multiplies it.
+SettingT<INISettingCollection> fLODFadeMinDistance("fLODFadeMinDistance:LOD", 300.0f);
+#endif
 
 // GLOBAL PC1.2.1 0x00B33A1C XB1.2.1 0x82AF1238 PC1.2 0x00B33A1C PC1.1 0x00AECFDC PC1.0 0x00AD6F84 XB1.0 ?. Name src: OR PDB
 ModelLoader* pModelLoader;
@@ -1243,6 +1247,11 @@ void ModelLoader::FinishModel(Model* apModel, const char* apPath, bool abMarker,
         float fDist = (float)(uGridsToLoad.uValue.u << 12) * 0.5f - (fRadius + 2048.0f);
         float fFadeDist = (fRadius != 0.0f && *fLODBoundRadiusMult.GetFloatPtr() * fRadius < fDist)
             ? *fLODBoundRadiusMult.GetFloatPtr() * fRadius : fDist;
+#ifdef TES4_FPS_UNLOCK
+        // Small objects faded out within a few metres (3x their radius, times the slider); keep a floor.
+        if (fFadeDist < fLODFadeMinDistance.uValue.f)
+            fFadeDist = fLODFadeMinDistance.uValue.f < fDist ? fLODFadeMinDistance.uValue.f : fDist;
+#endif
         if (NiBSLODNode::HasMaterialAlpha(pFade) && !(apRef && apRef->IsMarker()))
             Warning("FadeNode File '%s' has an alpha value in the material property.\r\nAlpha must only be done by textures for FadeNode files.", apPath);
         pFade->SetRange(fFadeDist * fLODFadeOutPercent.uValue.f, fFadeDist);
@@ -4894,8 +4903,16 @@ void QueuedModel::Finish()
                     fboundSize = TESObjectREFR::GetBoundMax(spModel->spObject3D).z * 0.5;
                 }
                 float fmaxDist = (float)(uGridsToLoad.uValue.u << 12) * 0.5 - (fboundSize + 2048.0);
+                float fGridDist = fmaxDist;
                 fmaxDist = (fboundSize != 0.0f && *fLODBoundRadiusMult.GetFloatPtr() * fboundSize < fmaxDist)
                     ? *fLODBoundRadiusMult.GetFloatPtr() * fboundSize : fmaxDist;
+#ifdef TES4_FPS_UNLOCK
+                // as in FinishModel: a floor under the fade range of small objects
+                if (fmaxDist < fLODFadeMinDistance.uValue.f)
+                    fmaxDist = fLODFadeMinDistance.uValue.f < fGridDist ? fLODFadeMinDistance.uValue.f : fGridDist;
+#else
+                (void)fGridDist;
+#endif
                 pfadeNode->SetRange(fmaxDist * fLODFadeOutPercent.uValue.f, fmaxDist);
                 pfadeNode->SetLODMultType((NiBSLODNode::ENUM_LOD_MULT)eLODFadeMult);
             }

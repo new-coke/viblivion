@@ -501,6 +501,10 @@
 				>
 			</File>
 			<File
+				RelativePath="TESShared\FarDetail.cpp"
+				>
+			</File>
+			<File
 				RelativePath="TESShared\MessageHandler.cpp"
 				>
 			</File>
