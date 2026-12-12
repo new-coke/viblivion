@@ -373,7 +373,15 @@ void bhkBlendController::DoKnockDown(NiAVObject* apObject, const NiPoint3& arDir
                 if (!abNoForce)
                 {
                     hkVector4 hkforce;
+#ifdef TES4_FPS_UNLOCK
+                    const float fKnockStep = (bhkWorld::bFixedStepInterp
+                        || (bhkWorld::fDeltaTime >= 0.0f && (1.0f / 60.0f) - bhkWorld::fDeltaTime > 1e-3f))
+                        ? bhkWorld::QFixedStep()
+                        : bhkWorld::fDeltaTime;
+                    ((bhkForceTargetBody*)pObject->phkObject)->ApplyForce(fKnockStep, *NI2HK(&hkforce, &(arDirection * bhkBlendController::fPassOutForce)));
+#else
                     ((bhkForceTargetBody*)pObject->phkObject)->ApplyForce(bhkWorld::fDeltaTime, *NI2HK(&hkforce, &(arDirection * bhkBlendController::fPassOutForce)));
+#endif
                 }
             }
         }

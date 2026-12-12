@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/BSHavok/bhkWindListener.cpp).
 #include "BSHavok/bhkWindListener.h"
+#ifdef TES4_FPS_UNLOCK
+#include "BSHavok/bhkWorld.h"
+#endif
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkmath/linear/hkRotation.h>
 
@@ -35,7 +38,11 @@ void bhkWindListener::Update(float afTime)
     if (!bEnabled || fWindSpeed == 0.0f)
         return;
     NiTSimpleList<NiPointer<bhkEntity> >* plist = &Entities;
+#ifdef TES4_FPS_UNLOCK
+    float fscale = bhkWorld::bFixedStepInterp ? 1.0f : (float)(1 - (int)(afTime / -0.0167f));
+#else
     float fscale = (float)(1 - (int)(afTime / -0.0167f));
+#endif
     for (; plist && plist->GetItem(); plist = plist->m_pkNext)
     {
         bhkEntity* pEntity = plist->GetItem();

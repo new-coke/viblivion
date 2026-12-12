@@ -6,6 +6,9 @@
 #include <hkmath/linear/hkMatrix3.h>
 #include <hkmath/linear/hkRotation.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
+#ifdef TES4_FPS_UNLOCK
+#include <math.h>
+#endif
 
 // FUNCTION PC1.2.1 0x008B8970 XB1.2.1 0x827C8178 PC1.2 0x00710D20 PC1.1 0x0076DE40 PC1.0 0x0076E140 XB1.0 ?.
 hkMouseSpringAction::hkMouseSpringAction(hkRigidBody* rb)
@@ -115,6 +118,38 @@ void hkMouseSpringAction::applyAction(const hkStepInfo& stepInfo)
 		return;
 	}
 
+#ifdef TES4_FPS_UNLOCK
+	hkReal fObjDamping = m_objectDamping;
+	hkReal fSpringElasticity = m_springElasticity;
+	hkReal fSpringDamping = m_springDamping;
+	const hkReal fRefSpringStep = 1.0f / 60.0f;
+	if (stepInfo.m_deltaTime > 0.0f && fRefSpringStep - stepInfo.m_deltaTime > 1e-3f)
+	{
+		const hkReal fStepRatio = stepInfo.m_deltaTime / fRefSpringStep;
+		if (fObjDamping > 0.0f && fObjDamping < 1.0f)
+			fObjDamping = powf(fObjDamping, fStepRatio);
+		fSpringElasticity *= fStepRatio * fStepRatio;
+		if (fSpringDamping > 0.0f && fSpringDamping < 1.0f)
+			fSpringDamping = 1.0f - powf(1.0f - fSpringDamping, fStepRatio);
+		else
+			fSpringDamping *= fStepRatio;
+	}
+	hkVector4 lv;
+	lv.setMul4(fObjDamping, rb->getLinearVelocity());
+	rb->activate();
+	rb->getRigidMotion()->setLinearVelocity(lv);
+	hkVector4 av;
+	av.setMul4(fObjDamping, rb->getAngularVelocity());
+	rb->activate();
+	rb->getRigidMotion()->setAngularVelocity(av);
+
+	hkVector4 ptVel;
+	rb->getPointVelocity(positionInWorld, ptVel);
+
+	hkVector4 deltaVelocity;
+	deltaVelocity.setMul4(fSpringElasticity * stepInfo.m_invDeltaTime, ptDiff);
+	deltaVelocity.addMul4(fSpringDamping, ptVel);
+#else
 	hkVector4 lv;
 	lv.setMul4(m_objectDamping, rb->getLinearVelocity());
 	rb->activate();
@@ -130,6 +165,7 @@ void hkMouseSpringAction::applyAction(const hkStepInfo& stepInfo)
 	hkVector4 deltaVelocity;
 	deltaVelocity.setMul4(m_springElasticity * stepInfo.m_invDeltaTime, ptDiff);
 	deltaVelocity.addMul4(m_springDamping, ptVel);
+#endif
 
 	hkVector4 impulse;
 	impulse.setRotatedDir(reinterpret_cast<const hkRotation&>(mass), deltaVelocity);

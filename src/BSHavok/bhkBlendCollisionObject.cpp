@@ -485,8 +485,15 @@ void bhkBlendCollisionObject::hktoNiTransform()
             SetTransform(nit);
 #ifdef TES4_FPS_UNLOCK
         // No step this frame: retail used 1/1 s, leaving the keyframed body nearly still; aim at the next step.
-        float finvDelta = (fdelta != 0.0f) ? 1.0f / fdelta
-            : (bhkWorld::bFixedStepInterp ? 1.0f / bhkWorld::QFixedStep() : 1.0f);
+        float finvDelta;
+        if (fdelta != 0.0f)
+            finvDelta = 1.0f / fdelta;
+        else if (bhkWorld::bFixedStepInterp)
+            finvDelta = 1.0f / bhkWorld::QFixedStep();
+        else if (bhkWorld::fBSDeltaTime > 0.0f && (1.0f / 60.0f) - bhkWorld::fBSDeltaTime > 1e-3f)
+            finvDelta = 1.0f / (bhkWorld::QFixedStep() * 0.5f);
+        else
+            finvDelta = 1.0f;
 #else
         float finvDelta = (fdelta != 0.0f) ? 1.0f / fdelta : 1.0f;
 #endif
