@@ -280,6 +280,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/GlobalFunc.h"
+#include "Repro.h"
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -1322,6 +1323,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
 #ifdef TES4_OBSE
     OBSEHooks::LoadGameScope kObseLoad;  // reports the result to OBSE on every return
 #endif
+    Repro::OnWorldReplaced();
     DWORD iloadStartTime = GetTickCount();
     m_bLoadingFromMainMenu = false;
     Tile* ptile = (Tile*)Tile::GetMenuByClass(Interface::eMainMenu);

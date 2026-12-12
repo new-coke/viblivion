@@ -1,6 +1,7 @@
 // See FpsUnlock.h.
 #if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
 #include "FpsUnlock.h"
+#include "Repro.h"
 #include "TESShared/Settings/XINISetting.h"
 #include <windows.h>
 #include <intrin.h>
@@ -86,7 +87,7 @@ SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false)
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
 // Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, WindowMode <0|1>, LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
-// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
+// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>, Repro <file> (Repro.h).
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
 SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
@@ -1291,6 +1292,8 @@ void FpsUnlock::HarnessTick()
                         HarnessRunScriptFile(acCmd + 14, true);
                     else if (!_strnicmp(acCmd, "RunScriptLoop ", 14))
                         HarnessRunScriptFile(acCmd + 14, false, true);
+                    else if (Repro::ConsoleCommand(acCmd))
+                        ;
                     else if (!_stricmp(acCmd, "LogPlayerStats"))
                     {
                         char acStats[160];
