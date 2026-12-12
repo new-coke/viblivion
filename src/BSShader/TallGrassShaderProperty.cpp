@@ -890,11 +890,79 @@ TallGrassShaderProperty::~TallGrassShaderProperty()
     pGroup = 0;
 }
 
+#ifdef TES4_FPS_UNLOCK
+#include <unordered_map>
+#include <unordered_set>
+// Port: built chunks by grass type (key: type << 32 | seed), and per chunk seed its cell and density level.
+struct GrassChunkInfo
+{
+    SInt32 iCellX;
+    SInt32 iCellY;
+    SInt32 iLevel;   // -1 while some of its grass types are still to be built
+};
+static std::unordered_set<unsigned long long> s_kGrassChunks;
+static std::unordered_map<UInt32, GrassChunkInfo> s_kGrassChunkInfo;
+
+static inline unsigned long long GrassChunkKey(UInt32 aiGrassID, long alSeed)
+{
+    return ((unsigned long long)aiGrassID << 32) | (UInt32)alSeed;
+}
+
+void TallGrassShaderProperty::IndexAddChunk(UInt32 aiGrassID, long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY)
+{
+    s_kGrassChunks.insert(GrassChunkKey(aiGrassID, alTerrainChunkSeed));
+    std::unordered_map<UInt32, GrassChunkInfo>::iterator it = s_kGrassChunkInfo.find((UInt32)alTerrainChunkSeed);
+    if (it == s_kGrassChunkInfo.end())
+    {
+        GrassChunkInfo kInfo = {aiCellX, aiCellY, -1};
+        s_kGrassChunkInfo[(UInt32)alTerrainChunkSeed] = kInfo;
+    }
+}
+
+SInt32 TallGrassShaderProperty::QChunkLevel(long alTerrainChunkSeed)
+{
+    std::unordered_map<UInt32, GrassChunkInfo>::iterator it = s_kGrassChunkInfo.find((UInt32)alTerrainChunkSeed);
+    return it == s_kGrassChunkInfo.end() ? -1 : it->second.iLevel;
+}
+
+void TallGrassShaderProperty::SetChunkLevel(long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY, SInt32 aiLevel)
+{
+    GrassChunkInfo kInfo = {aiCellX, aiCellY, aiLevel};
+    s_kGrassChunkInfo[(UInt32)alTerrainChunkSeed] = kInfo;
+}
+
+void TallGrassShaderProperty::IndexClear()
+{
+    s_kGrassChunks.clear();
+    s_kGrassChunkInfo.clear();
+}
+
+// RemoveFromCell: forgets the chunks of a cell, also those built without blades.
+void GrassIndexRemoveCell(SInt32 aiCellX, SInt32 aiCellY)
+{
+    for (std::unordered_map<UInt32, GrassChunkInfo>::iterator it = s_kGrassChunkInfo.begin(); it != s_kGrassChunkInfo.end();)
+    {
+        if (it->second.iCellX == aiCellX && it->second.iCellY == aiCellY)
+            it = s_kGrassChunkInfo.erase(it);
+        else
+            ++it;
+    }
+}
+
+void GrassIndexRemoveChunk(UInt32 aiGrassID, long alSeed)
+{
+    s_kGrassChunks.erase(GrassChunkKey(aiGrassID, alSeed));
+}
+#endif
+
 // Whether an entry of the cache lists the given value.
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x007C2EC0 XB1.2.1 0x826D5190 PC1.2 0x007D1830 PC1.1 0x00861650 PC1.0 0x00861580 XB1.0 ?.
 bool TallGrassShaderProperty::ContainsChunk(UInt32 aiGrassID, long alTerrainChunkSeed)
 {
+#ifdef TES4_FPS_UNLOCK
+    return s_kGrassChunks.count(GrassChunkKey(aiGrassID, alTerrainChunkSeed)) != 0;
+#endif
     TallGrassShaderProperty::CachedGrass* pgrass = 0;
     if (!g_kCachedGrassMap.GetAt(aiGrassID, pgrass))
         return false;
@@ -926,6 +994,9 @@ void TallGrassShaderProperty::RemoveAllGrass()
     g_kCachedGrassMap.RemoveAll();
     g_uiGrassGeometryCount = 0;
     g_iShaderVertexUsed = 0;
+#ifdef TES4_FPS_UNLOCK
+    IndexClear();
+#endif
 }
 
 // Frees the unlocked auxiliary cache entries.
@@ -961,6 +1032,15 @@ void TallGrassShaderProperty::ClearStaticMaps()
 // FUNCTION PC1.2.1 0x007C3980 XB1.2.1 0x826D5C98 PC1.2 0x007D23A0 PC1.1 0x00863200 PC1.0 0x008630D0 XB1.0 ?.
 void TallGrassShaderProperty::RemoveFromTerrainChunk(long alTerrainChunkSeed)
 {
+#ifdef TES4_FPS_UNLOCK
+    // Only the groups of the chunk's cell hold its blades; a chunk that is not built has nothing to remove.
+    std::unordered_map<UInt32, GrassChunkInfo>::iterator itInfo = s_kGrassChunkInfo.find((UInt32)alTerrainChunkSeed);
+    if (itInfo == s_kGrassChunkInfo.end())
+        return;
+    SInt32 iChunkCellX = itInfo->second.iCellX;
+    SInt32 iChunkCellY = itInfo->second.iCellY;
+    s_kGrassChunkInfo.erase(itInfo);
+#endif
     NiTMapIterator pPos = g_kCachedGrassMap.GetFirstPos();
     TallGrassShaderProperty::CachedGrass* pEntry = 0;
     unsigned long uiKey;
@@ -971,6 +1051,11 @@ void TallGrassShaderProperty::RemoveFromTerrainChunk(long alTerrainChunkSeed)
         g_kCachedGrassMap.GetNext(pPos, uiKey, pEntry);
         if (pEntry)
         {
+#ifdef TES4_FPS_UNLOCK
+            bool bFound = s_kGrassChunks.erase(GrassChunkKey(pEntry->kGrassParam.iGrassID, alTerrainChunkSeed)) != 0;
+            if (!bFound)
+                continue;
+#else
             NiTListIterator kSearch = pEntry->kTerrainChunkList.GetHeadPos();
             bool bFound = false;
             while (kSearch)
@@ -981,6 +1066,7 @@ void TallGrassShaderProperty::RemoveFromTerrainChunk(long alTerrainChunkSeed)
                     break;
                 }
             }
+#endif
             if (bFound)
             {
                 NiTListIterator kPools = pEntry->pLowGrassGroupList.GetHeadPos();
@@ -988,6 +1074,10 @@ void TallGrassShaderProperty::RemoveFromTerrainChunk(long alTerrainChunkSeed)
                 {
                     NiTListIterator kCurrent = kPools;
                     TallGrassGroup* pGroup = pEntry->pLowGrassGroupList.GetNext(kPools);
+#ifdef TES4_FPS_UNLOCK
+                    if (pGroup && (pGroup->iCellCoord[0] != iChunkCellX || pGroup->iCellCoord[1] != iChunkCellY))
+                        continue;
+#endif
                     if (pGroup && !pGroup->RemoveTerrainChunk(alTerrainChunkSeed))
                     {
                         pEntry->pLowGrassGroupList.RemovePos(kCurrent);

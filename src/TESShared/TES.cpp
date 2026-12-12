@@ -3469,6 +3469,33 @@ static bool s_bQuestUpdateNextFrame;  // a grid step left the quest target updat
 #endif
 
 #ifdef TES4_FPS_UNLOCK
+// Makes room for the far detail ring's cells (FarDetail.cpp); the buffer is only used on this thread.
+void TES::GrowExteriorBuffer(UInt32 auiSize)
+{
+    UInt32 uiOld = iExteriorBufferSize.uValue.u;
+    if (auiSize <= uiOld || !pExteriorBuffer)
+        return;
+    TESObjectCELL** pNew = new TESObjectCELL*[auiSize];
+    for (UInt32 i = 0; i < auiSize; i++)
+        pNew[i] = i < uiOld ? pExteriorBuffer[i] : 0;
+    TESObjectCELL** pOldBuffer = pExteriorBuffer;
+    pExteriorBuffer = pNew;
+    iExteriorBufferSize.uValue.u = auiSize;
+    delete[] pOldBuffer;
+}
+
+// Queued exterior loads of the cells of the grid around a cell (the far detail ring's loads are not waited on).
+static UInt32 QueuedGridCellCount(SInt32 aiCenterX, SInt32 aiCenterY)
+{
+    UInt32 uiCount = 0;
+    SInt32 iHalf = (SInt32)(uGridsToLoad.uValue.u >> 1);
+    for (SInt32 x = -iHalf; x <= iHalf; x++)
+        for (SInt32 y = -iHalf; y <= iHalf; y++)
+            if (pExteriorCellLoader->CellIsQueued(aiCenterX + x, aiCenterY + y))
+                uiCount++;
+    return uiCount;
+}
+
 // [General] fGridPrefetchSeconds: queue the next grid row this long ahead along the player's motion (0 = off).
 SettingT<INISettingCollection> fGridPrefetchSeconds("fGridPrefetchSeconds:General", 2.0f);
 static NiPoint3 s_kPrefetchLastPos;
@@ -3616,7 +3643,11 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
         return false;
     }
     bool bmenudisplayed = Interface::GetLoadingMenuVisible();
+#ifdef TES4_FPS_UNLOCK
+    if (!bmenudisplayed && QueuedGridCellCount(ix >> 12, iy >> 12))
+#else
     if (!bmenudisplayed && pExteriorCellLoader->QueuedCellCount())
+#endif
     {
         ShowLoadingMenu();
         bmenudisplayed = true;

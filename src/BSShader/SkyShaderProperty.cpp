@@ -158,6 +158,11 @@ void TallGrassShaderProperty::AddGrass(long alTerrainChunkSeed, UInt32 aiCellX, 
         pPool->UpdateGroupBound();
     }
     apGrassNode->UpdateWorldBound();
+#ifdef TES4_FPS_UNLOCK
+    // The chunk index replaces the per-type chunk list (searched linearly, too slow for far grass).
+    TallGrassShaderProperty::IndexAddChunk(apGrassParam->iGrassID, alTerrainChunkSeed, (SInt32)aiCellX, (SInt32)aiCellY);
+    return;
+#endif
     TallGrassShaderProperty::CachedGrass* pcachedgrass = 0;
     g_kCachedGrassMap.GetAt(apGrassParam->iGrassID, pcachedgrass);
     bool bMissing = true;

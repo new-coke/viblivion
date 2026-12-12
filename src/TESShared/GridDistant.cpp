@@ -12,6 +12,9 @@
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESWorldSpace.h"
+#ifdef TES4_FPS_UNLOCK
+#include "TESShared/FarDetail.h"
+#endif
 #include "TESShared/TESObject.h"
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
 #include "BSShared/BSArchive.h"
@@ -332,6 +335,27 @@ void GridDistantArray::SetLocalDLODCellsCulled(bool abCulled)
     } while (++uiX < uiEnd);
 }
 
+#ifdef TES4_FPS_UNLOCK
+void RemoveCachedTerrainChunk(UInt32 uiKey);
+void GridDistantArray::HideCellLOD(SInt32 aiX, SInt32 aiY)
+{
+    if (!pGridDistantA)
+        return;
+    UInt32 uiCount = iDimension * iDimension;
+    for (UInt32 i = 0; i < uiCount; i++)
+    {
+        GridDistant* pItem = &pGridDistantA[i];
+        if (pItem->iX != aiX || pItem->iY != aiY)
+            continue;
+        if (pItem->spNode)
+            pItem->spNode->m_uFlags |= 1;
+        RemoveCachedTerrainChunk(TESWorldSpace::GetKeyForCellCoord((UInt16)aiX, (UInt16)aiY));
+        pItem->bHasTrees = 0;
+        return;
+    }
+}
+#endif
+
 // GLOBAL PC1.2.1 0x00B06AA8 XB1.2.1 ? PC1.2 0x00B06AA8 PC1.1 0x00AEF240 PC1.0 0x00AD8510 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> uGridDistantTreeRangeCity;
 extern SettingT<INISettingCollection> bDisplayLODBuildings;
@@ -418,7 +442,13 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
         {
             SInt32 iDX = idistantareadim - x;
             GridDistant* pItem = &pGridDistantA[y * iDimension + x];
-            if (!IsGridCoordDistant(y, x) && pItem->bAttached)
+#ifdef TES4_FPS_UNLOCK
+            // A cell the far detail ring shows at full detail counts as a loaded one.
+            bool bLocal = !IsGridCoordDistant(y, x) || FarDetail::IsCellShown(pItem->iX, pItem->iY);
+#else
+            bool bLocal = !IsGridCoordDistant(y, x);
+#endif
+            if (bLocal && pItem->bAttached)
             {
                 if (pItem->spNode)
                     pItem->spNode->m_uFlags |= 1;
@@ -481,15 +511,13 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
                 else if (!bDisplayLODTrees.uValue.b)
                     eType = 2;
             }
-            if (y >= uGridDistantCount.uValue.u && y < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && x >= uGridDistantCount.uValue.u
-                && x < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && eType == 1)
+            if (bLocal && eType == 1)
                 continue;
             if (!pItem->spNode)
                 pItem->spNode = new NiNode(0);
             else
                 pItem->spNode->m_uFlags &= ~1;
-            if (y >= uGridDistantCount.uValue.u && y < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && x >= uGridDistantCount.uValue.u
-                && x < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u)
+            if (bLocal)
             {
                 pItem->spNode->m_uFlags |= 1;
                 eType = 2;

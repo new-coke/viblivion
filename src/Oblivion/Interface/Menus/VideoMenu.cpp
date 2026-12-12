@@ -172,6 +172,10 @@
 #include "TESShared/BSString.h"
 #include "TESShared/BSTempNodeManager.h"
 #include "TESShared/BSTexturePalette.h"
+#include "TESShared/TESTerrainLODManager.h"
+#ifdef TES4_FPS_UNLOCK
+#include "TESShared/FarDetail.h"
+#endif
 #include "TESShared/ExteriorCellLoader.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/FaceGen/BSFaceGenAnimationData.h"
@@ -273,7 +277,12 @@ SettingT<INISettingCollection> fTreeLODMin("fTreeLODMin:LOD", 0.02f);
 // INIT PC1.2.1 0x009FC7C0 XB1.2.1 ? PC1.2 0x009FC4E0 PC1.1 0x009CECA0 PC1.0 0x009BEEF0 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F00 XB1.2.1 ? PC1.2 0x00A24C20 PC1.1 0x009F9AE0 PC1.0 0x009E8460 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1480C XB1.2.1 ? PC1.2 0x00B1480C PC1.1 0x00AFD24C PC1.0 0x00AE3C4C XB1.0 ?. Name src: OR PDB
+#ifdef TES4_FPS_UNLOCK
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fTreeLODMax("fTreeLODMax:LOD", 4.0f);
+#else
 SettingT<INISettingCollection> fTreeLODMax("fTreeLODMax:LOD", 2.0f);
+#endif
 // INIT PC1.2.1 0x009FC820 XB1.2.1 ? PC1.2 0x009FC540 PC1.1 0x009CECC0 PC1.0 0x009BEF10 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F30 XB1.2.1 ? PC1.2 0x00A24C50 PC1.1 0x009F9AF0 PC1.0 0x009E8470 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14814 XB1.2.1 ? PC1.2 0x00B14814 PC1.1 0x00AFD2BC PC1.0 0x00AE3CBC XB1.0 ?. Name src: OR PDB
@@ -285,7 +294,12 @@ SettingT<INISettingCollection> fActorLODMin("fActorLODMin:LOD", 2.0f);
 // INIT PC1.2.1 0x009FC8E0 XB1.2.1 ? PC1.2 0x009FC600 PC1.1 0x009CED00 PC1.0 0x009BEF50 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F90 XB1.2.1 ? PC1.2 0x00A24CB0 PC1.1 0x009F9B10 PC1.0 0x009E8490 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14824 XB1.2.1 ? PC1.2 0x00B14824 PC1.1 0x00AFD25C PC1.0 0x00AE3C5C XB1.0 ?. Name src: OR PDB
+#ifdef TES4_FPS_UNLOCK
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fActorLODMax("fActorLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fActorLODMax("fActorLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FC940 XB1.2.1 ? PC1.2 0x009FC660 PC1.1 0x009CED20 PC1.0 0x009BEF70 XB1.0 ?.
 // DEST PC1.2.1 0x00A24FC0 XB1.2.1 ? PC1.2 0x00A24CE0 PC1.1 0x009F9B20 PC1.0 0x009E84A0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1482C XB1.2.1 ? PC1.2 0x00B1482C PC1.1 0x00AFD294 PC1.0 0x00AE3C94 XB1.0 ?. Name src: OR PDB
@@ -297,7 +311,12 @@ SettingT<INISettingCollection> fItemLODMin("fItemLODMin:LOD", 1.0f);
 // INIT PC1.2.1 0x009FCA00 XB1.2.1 ? PC1.2 0x009FC720 PC1.1 0x009CED60 PC1.0 0x009BEFB0 XB1.0 ?.
 // DEST PC1.2.1 0x00A25020 XB1.2.1 ? PC1.2 0x00A24D40 PC1.1 0x009F9B40 PC1.0 0x009E84C0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1483C XB1.2.1 ? PC1.2 0x00B1483C PC1.1 0x00AFD2E4 PC1.0 0x00AE3CE4 XB1.0 ?. Name src: OR PDB
+#ifdef TES4_FPS_UNLOCK
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fItemLODMax("fItemLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fItemLODMax("fItemLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FCA60 XB1.2.1 ? PC1.2 0x009FC780 PC1.1 0x009CED80 PC1.0 0x009BEFD0 XB1.0 ?.
 // DEST PC1.2.1 0x00A25050 XB1.2.1 ? PC1.2 0x00A24D70 PC1.1 0x009F9B50 PC1.0 0x009E84D0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14844 XB1.2.1 ? PC1.2 0x00B14844 PC1.1 0x00AFD230 PC1.0 0x00AE3C30 XB1.0 ?. Name src: OR PDB
@@ -309,7 +328,12 @@ SettingT<INISettingCollection> fObjectLODMin("fObjectLODMin:LOD", 1.0f);
 // INIT PC1.2.1 0x009FCB20 XB1.2.1 ? PC1.2 0x009FC840 PC1.1 0x009CEDC0 PC1.0 0x009BF010 XB1.0 ?.
 // DEST PC1.2.1 0x00A250B0 XB1.2.1 ? PC1.2 0x00A24DD0 PC1.1 0x009F9B70 PC1.0 0x009E84F0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14854 XB1.2.1 ? PC1.2 0x00B14854 PC1.1 0x00AFD2A4 PC1.0 0x00AE3CA4 XB1.0 ?. Name src: OR PDB
+#ifdef TES4_FPS_UNLOCK
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fObjectLODMax("fObjectLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fObjectLODMax("fObjectLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FCB80 XB1.2.1 ? PC1.2 0x009FC8A0 PC1.1 0x009CEDE0 PC1.0 0x009BF030 XB1.0 ?.
 // DEST PC1.2.1 0x00A250E0 XB1.2.1 ? PC1.2 0x00A24E00 PC1.1 0x009F9B80 PC1.0 0x009E8500 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1485C XB1.2.1 ? PC1.2 0x00B1485C PC1.1 0x00AFD1F0 PC1.0 0x00AE3BF0 XB1.0 ?. Name src: OR PDB
@@ -772,11 +796,24 @@ extern NiTPointerMap<unsigned long, TallGrassShaderProperty::CachedGrass*> g_kCa
 extern NiTStringPointerMap<NiPointer<TallGrassShaderProperty::CachedGeometry> > g_kCachedGrassGeometryMap;
 extern NiTPointerMap<unsigned int, NiPointer<DistantLODShaderProperty::CachedGeometry> > g_kCachedDistantLODGeometryMap;
 
+#ifdef TES4_FPS_UNLOCK
+// Far grass: the grass slider reaches as far as the loaded grid allows (8000 with the default grid).
+static float QGrassSliderMax()
+{
+    float fMax = TESTerrainLODManager::QGrassMaxDistance();
+    return fMax > 8000.0f ? fMax : 8000.0f;
+}
+void GrassIndexRemoveCell(SInt32 aiCellX, SInt32 aiCellY);   // TallGrassShaderProperty.cpp
+void GrassIndexRemoveChunk(UInt32 aiGrassID, long alSeed);
+#endif
 // Frees the cached grass blocks at a cell coordinate.
 // Name & args src: FNV PDB.
 // FUNCTION PC1.2.1 0x007C3AB0 XB1.2.1 0x826D5E08 PC1.2 0x007D24D0 PC1.1 0x00863330 PC1.0 0x00863200 XB1.0 ?.
 void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
 {
+#ifdef TES4_FPS_UNLOCK
+    GrassIndexRemoveCell(aiCellX, aiCellY);
+#endif
     NiTMapIterator position = g_kCachedGrassMap.GetFirstPos();
     TallGrassShaderProperty::CachedGrass* pgrass = 0;
     unsigned long key;
@@ -801,6 +838,9 @@ void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
                     for (SInt32 i = 0; i < iCount; i++)
                     {
                         long lChunk = plChunks[i];
+#ifdef TES4_FPS_UNLOCK
+                        GrassIndexRemoveChunk(pgrass->kGrassParam.iGrassID, lChunk);
+#endif
                         NiTList<long>* pChunks = &pgrass->kTerrainChunkList;
                         NiTListItem<long>* pFound = pChunks->FindPos(lChunk);
                         if (pFound)
@@ -879,7 +919,7 @@ extern SettingT<GameSettingCollection> sNormal;
 enum PortRow
 {
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
-    ROW_UISCALE, ROW_SHOW_FPS, ROW_COUNT
+    ROW_UISCALE, ROW_SHOW_FPS, ROW_FARDETAIL, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -902,6 +942,7 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"adaptive", "Adaptive Res.", false},
     {"uiscale", "UI Scale", false},
     {"showfps", "Show FPS", false},
+    {"fardetail", "Detail Distance", false},   // FarDetail: full-detail cells past the loaded grid
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -911,6 +952,7 @@ static const UInt32 kauiAnisoSteps[] = {0, 2, 4, 8, 16};
 static const UInt32 kauiLODSteps[] = {5, 10, 15, 20, 25};
 static const UInt32 kauiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
 static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
+static const UInt32 kauiFarDetailSteps[] = {0, 1, 2, 3, 4, 6, 8};
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -918,7 +960,7 @@ static SInt32 s_iWindowMode;
 static bool PortRowShown(SInt32 aiRow)
 {
 #ifndef TES4_FPS_UNLOCK
-    if (aiRow == ROW_SCALE || aiRow == ROW_ADAPTIVE)
+    if (aiRow == ROW_SCALE || aiRow == ROW_ADAPTIVE || aiRow == ROW_FARDETAIL)
         return false;
 #endif
 #ifdef __SWITCH__
@@ -1034,6 +1076,7 @@ static const VideoRow kaVideoRows[] = {
     {"distbuild", "video_distbuild_button", -1},
     {"disttrees", "video_disttrees_button", -1},
     {0, 0, ROW_LODRANGE},
+    {0, 0, ROW_FARDETAIL},
     {"texsize", "video_texsize_button", -1},
     {0, 0, ROW_ANISO},
     {"tree_lod", "video_tree_lod_slider_marker", -1},
@@ -1230,6 +1273,12 @@ void VideoMenu::SetPortRowText()
         case ROW_ADAPTIVE:
             pText = bAdaptiveResolution.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
             break;
+        case ROW_FARDETAIL:
+            // A cell is 4096 units, about 58 m.
+            snprintf(ac, sizeof(ac), "+%d m", (int)(FarDetail::QCells() * 58.5f + 0.5f));
+            if (!FarDetail::QCells())
+                pText = sOff.uValue.str;
+            break;
 #endif
         case ROW_FOV:
             snprintf(ac, sizeof(ac), "%.0f", SceneGraph::fDefaultFOV.uValue.f);
@@ -1296,6 +1345,10 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
     }
     case ROW_ADAPTIVE:
         bAdaptiveResolution.uValue.b = !bAdaptiveResolution.uValue.b;
+        break;
+    case ROW_FARDETAIL:
+        // Live: the ring loads or drops from the next frame.
+        FarDetail::SetCells((SInt32)STEP(kauiFarDetailSteps, (UInt32)FarDetail::QCells(), bUp));
         break;
 #endif
     case ROW_FOV:
@@ -1409,7 +1462,11 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         NiBSLODNode::fLODFadeOutMultActors.uValue.f = (*fActorLODMax.GetFloatPtr() - *fActorLODMin.GetFloatPtr()) * (pTiles[0xD]->GetFloat(Tile::eUser7) / 100.0) + *fActorLODMin.GetFloatPtr();
         NiBSLODNode::fLODFadeOutMultItems.uValue.f = (*fItemLODMax.GetFloatPtr() - *fItemLODMin.GetFloatPtr()) * (pTiles[0xF]->GetFloat(Tile::eUser7) / 100.0) + *fItemLODMin.GetFloatPtr();
         NiBSLODNode::fLODFadeOutMultObjects.uValue.f = (*fObjectLODMax.GetFloatPtr() - *fObjectLODMin.GetFloatPtr()) * (pTiles[0x11]->GetFloat(Tile::eUser7) / 100.0) + *fObjectLODMin.GetFloatPtr();
+#ifdef TES4_FPS_UNLOCK
+        fGrassEndDistance.uValue.f = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0 * (QGrassSliderMax() - 400.0f) + 400.0;
+#else
         fGrassEndDistance.uValue.f = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0 * 7600.0 + 400.0;
+#endif
         if (*fGrassEndDistance.GetFloatPtr() <= 400.5)
         {
             fGrassStartFadeDistance.uValue.f = fGrassEndDistance.uValue.f = 0.0f;
@@ -1417,7 +1474,13 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         }
         else
         {
+#ifdef TES4_FPS_UNLOCK
+            // far grass: a fade band that grows with the distance
+            float fBand = *fGrassEndDistance.GetFloatPtr() * 0.15f;
+            fGrassStartFadeDistance.uValue.f = *fGrassEndDistance.GetFloatPtr() - (fBand > 1000.0f ? fBand : 1000.0f);
+#else
             fGrassStartFadeDistance.uValue.f = *fGrassEndDistance.GetFloatPtr() - 1000.0;
+#endif
             if (*fGrassStartFadeDistance.GetFloatPtr() < 0.0f)
                 fGrassStartFadeDistance.uValue.f = 0.0f;
         }
@@ -1841,8 +1904,13 @@ void VideoMenu::SetSliderValues()
     pTiles[0x11]->Set(Tile::eUser5, (fTile11 - fObjectLODMin.uValue.f) / (fObjectLODMax.uValue.f - fObjectLODMin.uValue.f) * 100.0f);
     pTiles[0x11]->Set(Tile::eUser5, 0.0f);
     pTiles[0x15]->Set(Tile::eUser5, -99999.0f);
+#ifdef TES4_FPS_UNLOCK
+    float grass = min(QGrassSliderMax(), max(400.0f, fGrassEndDistance.uValue.f));
+    pTiles[0x15]->Set(Tile::eUser5, (grass - 400.0f) / (QGrassSliderMax() - 400.0f) * 100.0f);
+#else
     float grass = min(8000.0f, max(400.0f, fGrassEndDistance.uValue.f));
     pTiles[0x15]->Set(Tile::eUser5, (grass - 400.0f) / 7600.0f * 100.0f);
+#endif
     pTiles[0x15]->Set(Tile::eUser5, 0.0f);
     pTiles[0x1F]->Set(Tile::eUser5, -99999.0f);
     pTiles[0x1F]->Set(Tile::eUser5, (float)Renderer::iActorShadowCountInt.uValue.i);

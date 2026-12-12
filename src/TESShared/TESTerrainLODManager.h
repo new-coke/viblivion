@@ -105,6 +105,14 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004EBDA0 XB1.2.1 0x8222C780 PC1.2 0x004EBD70 PC1.1 0x004E1950 PC1.0 0x004E1B80 XB1.0 ?.
     static void UpdateGrass(NiPoint3 apCameraPosition, NiPoint3 apCameraDirection, float afUpdateAngle);
+#ifdef TES4_FPS_UNLOCK
+    // Port, far grass: blocks were left for a later frame (build budget, models still loading).
+    static bool QGrassPending();
+    // Port, far grass: the farthest grass distance the loaded grid allows.
+    static float QGrassMaxDistance();
+    // Port, far grass: UpdateGrass over every loaded cell within the grass range.
+    static void UpdateFarGrass(NiPoint3 apCameraPosition, NiPoint3 apCameraDirection, float afStart, float afEnd, float afUpdateAngle);
+#endif
     // Turns the LOD terrain on or off and reloads around the player.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004EBAE0 XB1.2.1 ? PC1.2 0x004EBAB0 PC1.1 0x004E20B0 PC1.0 0x004E22E0 XB1.0 ?.

@@ -508,6 +508,10 @@ public:
     SInt32 UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemovals);
 #ifdef TES4_FPS_UNLOCK
     void PrefetchGridRow(const NiPoint3* apPos, float afLoadDistance, double afHalf);
+    // Far detail ring (FarDetail.cpp): room in the exterior cell buffer, and its LRU order.
+    void GrowExteriorBuffer(UInt32 auiSize);
+    bool QExteriorBuffered(TESObjectCELL* apCell) { return IsExteriorBuffered(apCell); }
+    void KeepExteriorBuffered(TESObjectCELL* apCell) { AddToExteriorBuffer(apCell); }
 #endif
 protected:
     // Names unknown.
