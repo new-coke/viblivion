@@ -833,6 +833,10 @@ bhkCharacterController::bhkCharacterController(bhkCharacterControllerCinfo* apIn
     iPriority = 0;
     iSupportCount = 0;
     pSupportBody = 0;
+#ifdef TES4_FPS_UNLOCK
+    fHighFpsLandingTime = 0.0f;
+    fHighFpsLandingVelZ = 0.0f;
+#endif
     LastManifold.clear();
     Init((hkSerializableCinfo*)apInfo);
 }
@@ -1579,6 +1583,10 @@ inline void bhkCharacterProxy::SetPosition(const hkVector4& arPos)
 // FUNCTION PC1.2.1 0x00891560 XB1.2.1 0x8279A590 PC1.2 0x006E9970 PC1.1 0x0071A130 PC1.0 0x0071B410 XB1.0 ?.
 void bhkCharacterController::SetPosition(const hkVector4& arPos)
 {
+#ifdef TES4_FPS_UNLOCK
+    fHighFpsLandingTime = 0.0f;
+    fHighFpsLandingVelZ = 0.0f;
+#endif
     hkTransform hkt;
     ((bhkWorldObject*)(bhkShapePhantom*)spShapePhantom)->GetTransform(&hkt);
     hkVector4 cntr;
@@ -1609,7 +1617,15 @@ float bhkCharacterController::ApplyRotationModifier(float afOldRotation, float a
         float fStep = (afDeltaTime < fRotModTime) ? afDeltaTime : fRotModTime;
         frot += fRotMod * fStep;
         fRotModTime -= afDeltaTime;
+#ifdef TES4_FPS_UNLOCK
+        const float fRefRotStep = 1.0f / 60.0f;
+        const float fRotDecay = (afDeltaTime > 0.0f && fRefRotStep - afDeltaTime > 1e-3f)
+            ? (0.05f * (afDeltaTime / fRefRotStep))
+            : 0.05f;
+        fRotMod -= fRotDecay;
+#else
         fRotMod -= 0.05f;
+#endif
     }
     else
         fRotMod = 0.0f;
@@ -1789,7 +1805,17 @@ void bhkCharacterController::characterInteractionCallback(hkCharacterProxy* apPr
         NiPoint3 mod;
         HK2NI(&mod, &kPush);
         pcc->AddPushDelta(kPush);
+#ifdef TES4_FPS_UNLOCK
+        float fPushTime = 0.01f;
+        if (StepInfo.m_deltaTime > 0.0f && (1.0f / 60.0f) - StepInfo.m_deltaTime > 1e-3f
+            && StepInfo.m_deltaTime * 0.25f < fPushTime)
+        {
+            fPushTime = StepInfo.m_deltaTime * 0.25f;
+        }
+        pcc->SetVelocityModifier(mod, fPushTime);
+#else
         pcc->SetVelocityModifier(mod, 0.01f);
+#endif
     }
     if (!pcc->QQuadruped())
         return;
@@ -2687,7 +2713,15 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
     if (pParams->fTime == 0.0f || !GethkWorld())
         return MOVE_OK;
     float ftotalTime = pParams->fTime;
+#ifdef TES4_FPS_UNLOCK
+    const float fRefStillStep = 1.0f / 60.0f;
+    const float fStillEps = (ftotalTime > 0.0f && fRefStillStep - ftotalTime > 1e-3f)
+        ? (0.0099999998f * (ftotalTime / fRefStillStep))
+        : 0.0099999998f;
+    bool bStill = CloseTo(pParams->Displacement, NiPoint3::ZERO, fStillEps);
+#else
     bool bStill = CloseTo(pParams->Displacement, NiPoint3::ZERO, 0.0099999998f);
+#endif
     bool bStateOnly = QProjectile();
     bool bforceOneStep = false;
     bool bSlowSolve = QQuickSimulate();
@@ -2817,7 +2851,30 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
             HK_TIMER_END();
             if (phkObject)
                 ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
+#ifdef TES4_FPS_UNLOCK
+            // bhkCharacterStateProjectile skips Frame 1 gravity (z = v0*t + 0.5*g*t*(t - dt));
+            // shift MoveAsProjectile vertical velocity by -0.5*g*(1/60 - dt) above water so ballistic arcs match 60 Hz.
+            float fProjShiftZ = 0.0f;
+            const float fRefProjStep = 1.0f / 60.0f;
+            if (fGravity != 0.0f && rStep.m_deltaTime > 0.0f && fRefProjStep - rStep.m_deltaTime > 1e-3f)
+            {
+                hkVector4 projPos;
+                GetPosition(projPos);
+                if (projPos(2) > fWaterHeight)
+                {
+                    GethkWorld()->markForRead();
+                    const float fGravZ = GethkWorld()->getGravity()(2);
+                    GethkWorld()->unmarkForRead();
+                    fProjShiftZ = -0.5f * fGravZ * fGravity * (fRefProjStep - rStep.m_deltaTime);
+                    rVelocity(2) += fProjShiftZ;
+                }
+            }
             MoveAsProjectile(rStep.m_deltaTime);
+            if (fProjShiftZ != 0.0f)
+                rVelocity(2) -= fProjShiftZ;
+#else
+            MoveAsProjectile(rStep.m_deltaTime);
+#endif
         }
         else
         {
@@ -2827,6 +2884,13 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 isteps--;
                 gElevator = 0;
                 rVelocity = phkObject ? ((hkCharacterProxy*)phkObject)->getLinearVelocity() : hkVector4Zero;
+#ifdef TES4_FPS_UNLOCK
+                const float fRefAirStep = 1.0f / 60.0f;
+                const bool bHighFpsAirStep = rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-3f;
+                const hkCharacterStateType ePreUpdateState = GetState();
+                if (!bHighFpsAirStep || ePreUpdateState != HK_CHARACTER_ON_GROUND || rVelocity(2) >= 0.0f)
+                    fHighFpsLandingTime = 0.0f;
+#endif
                 if (bStill && GetState() != 2)
                     OutVelocity(2) = 0.0f;
                 iFlags &= 0xFFFFF9FF;
@@ -2836,6 +2900,10 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 iFlags &= 0xFFFEFFFF;
                 bool bsupported = m_supportedState == 2
                     && !bAllSurfacesStopped;
+#ifdef TES4_FPS_UNLOCK
+                if (bsupported)
+                    fHighFpsLandingTime = 0.0f;
+#endif
                 UInt32 uiFlags = iFlags;
                 bool bOnGround;
                 if (uiFlags & JUMPING)
@@ -2875,13 +2943,41 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 GetCurrentState()->Update(*this);
                 HK_TIMER_END();
 #ifdef TES4_FPS_UNLOCK
+                bool bAppliedLandingCarry = false;
+                float fAppliedLandingVelZ = 0.0f;
+                if (bHighFpsAirStep && ePreUpdateState == HK_CHARACTER_IN_AIR && GetState() == HK_CHARACTER_ON_GROUND
+                    && !bsupported && rVelocity(2) < 0.0f)
+                {
+                    // At 60 Hz, the IN_AIR -> ON_GROUND SUPPORT2 transition step still integrates the falling velocity
+                    // across a full 1/60s frame before Move() zeroes OutVelocity(2) when bStill; carry the remaining
+                    // (1/60 - dt) window at higher FPS so landings do not brake 6-9 u above the floor and ooze for ~1s.
+                    fHighFpsLandingTime = fRefAirStep - rStep.m_deltaTime;
+                    fHighFpsLandingVelZ = rVelocity(2);
+                    bAppliedLandingCarry = true;
+                    fAppliedLandingVelZ = rVelocity(2);
+                }
+                else if (bHighFpsAirStep && fHighFpsLandingTime > 0.0f && GetState() == HK_CHARACTER_ON_GROUND && !bsupported)
+                {
+                    const float fCarryWindow = (fHighFpsLandingTime < rStep.m_deltaTime) ? fHighFpsLandingTime : rStep.m_deltaTime;
+                    if (bStill)
+                    {
+                        const float fCarryFrac = fCarryWindow / rStep.m_deltaTime;
+                        rVelocity(2) = fCarryFrac * fHighFpsLandingVelZ + (1.0f - fCarryFrac) * rVelocity(2);
+                    }
+                    fHighFpsLandingTime -= fCarryWindow;
+                    bAppliedLandingCarry = true;
+                    fAppliedLandingVelZ = rVelocity(2);
+                }
+                else
+                {
+                    fHighFpsLandingTime = 0.0f;
+                }
                 // Match 60 Hz semi-implicit Euler jump parabola (v0*t + 0.5*g*t^2 + 0.5*g*t*(1/60)) at higher FPS:
                 // pre-shift Integrate(dt) vertical velocity by 0.5*g*(1/60 - dt) and undo after Integrate if unblocked.
                 bool bAirEulerAdjust = false;
                 float fPreAirVelZ = 0.0f;
                 float fPostAirRestoreZ = 0.0f;
-                const float fRefAirStep = 1.0f / 60.0f;
-                if (GetState() == HK_CHARACTER_IN_AIR && rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-6f)
+                if (GetState() == HK_CHARACTER_IN_AIR && bHighFpsAirStep)
                 {
                     GethkWorld()->markForRead();
                     const float fGravZ = GethkWorld()->getGravity()(2);
@@ -2897,7 +2993,9 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
                 brunIntegrate = true;
 #ifdef TES4_FPS_UNLOCK
-                if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
+                const bool bHighFpsUnsupportedGround = GetState() == HK_CHARACTER_ON_GROUND && !bsupported
+                    && rStep.m_deltaTime > 0.0f && (1.0f / 60.0f) - rStep.m_deltaTime > 1e-3f;
+                if (bStill && GetState() != 2 && !bHighFpsUnsupportedGround && pp->getManifold().getSize() <= LastManifold.getSize())
 #else
                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
 #endif
@@ -2928,6 +3026,12 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                             pp->setLinearVelocity(vPost);
                             rVelocity(2) = vPost(2);
                         }
+                    }
+                    if (bAppliedLandingCarry && pp && fHighFpsLandingTime > 0.0f)
+                    {
+                        const hkVector4 vPost = pp->getLinearVelocity();
+                        if (fabsf(vPost(2) - fAppliedLandingVelZ) >= 1e-2f)
+                            fHighFpsLandingTime = 0.0f;
                     }
 #endif
                 }

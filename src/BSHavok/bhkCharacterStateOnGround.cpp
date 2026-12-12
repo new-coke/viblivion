@@ -5,6 +5,9 @@
 #include <hkutilities/charactercontrol/statemachine/hkCharacterStateManager.h>
 #include <hkutilities/charactercontrol/statemachine/util/hkCharacterMovementUtil.h>
 #include <intrin.h>
+#ifdef TES4_FPS_UNLOCK
+#include <math.h>
+#endif
 #include "Types.h"
 
 // FUNCTION PC1.2.1 F0x008CFA50 XB1.2.1 ? PC1.2 F0x007279A0 PC1.1 F0x007A35A0 PC1.0 F0x0071AB30 XB1.0 ?.
@@ -68,6 +71,9 @@ void bhkCharacterStateOnGround::Update(bhkCharacterController& arInput)
     muInput.m_maxVelocityDelta = 500.0f;
     muInput.m_surfaceVelocity = arInput.m_surfaceVelocity;
     hkCharacterMovementUtil::calculateMovement(muInput, rVelocity);
+#ifdef TES4_FPS_UNLOCK
+    const float fSlopeDesiredVelZ = arInput.OutVelocity(2);
+#endif
     bool bFlyingNow = (arInput.iFlags >> 11) & 1;
     if (!bFlyingNow)
     {
@@ -77,13 +83,16 @@ void bhkCharacterStateOnGround::Update(bhkCharacterController& arInput)
         arInput.GethkWorld()->unmarkForRead();
         gravity.mul4(arInput.fGravity);
 #ifdef TES4_FPS_UNLOCK
-        // When stationary in SUPPORT2 hover (not truly supported), Move() zeroes OutVelocity(2) each frame;
-        // scale gravity by max(dt, 1/60s) so settle/slide speed matches 60 Hz instead of slowing by FPS/60.
+        // 1) When stationary in SUPPORT2 hover (!bTrulySupported), Move() zeroes OutVelocity(2) each frame.
+        // 2) When moving on a walkable slope (bTrulySupported, fSlopeDesiredVelZ != 0), overwriting OutVelocity(2)
+        //    with m_currentVelocity(2) + g*dt yields steady-state slope speed V - |g|*(sin/cos^2)*dt.
+        // Using fRefStep (1/60s) in both cases matches 60 Hz slope settle and uphill/downhill speed at all FPS.
         float fGravStep = arInput.StepInfo.m_deltaTime;
         const float fRefStep = 1.0f / 60.0f;
         const bool bMovingInput = (arInput.iFlags & 8) != 0;
         const bool bTrulySupported = arInput.m_supportedState == hkSurfaceInfo::SUPPORTED && !arInput.bAllSurfacesStopped;
-        if (!bMovingInput && !bTrulySupported && fGravStep > 0.0f && fRefStep > fGravStep)
+        const bool bWalkableSlopeMove = bMovingInput && bTrulySupported && fabsf(fSlopeDesiredVelZ) > 1e-3f;
+        if (((!bMovingInput && !bTrulySupported) || bWalkableSlopeMove) && fGravStep > 0.0f && fRefStep - fGravStep > 1e-3f)
             fGravStep = fRefStep;
         gravity.mul4(fGravStep);
 #else

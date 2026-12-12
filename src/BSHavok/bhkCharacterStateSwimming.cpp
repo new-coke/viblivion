@@ -40,7 +40,14 @@ void bhkCharacterStateSwimming::Update(bhkCharacterController& arInput)
     muInput.m_up = C->UpVec;
     muInput.m_currentVelocity = rVelocity;
     muInput.m_desiredVelocity.set(C->Direction.getSimdAt(1), C->Direction.getSimdAt(0), C->Direction.getSimdAt(2), 0.0f);
+#ifdef TES4_FPS_UNLOCK
+    const float fRefSwimStep = 1.0f / 60.0f;
+    muInput.m_maxVelocityDelta = (C->StepInfo.m_deltaTime > 0.0f && fRefSwimStep - C->StepInfo.m_deltaTime > 1e-3f)
+        ? (100.0f * (C->StepInfo.m_deltaTime / fRefSwimStep))
+        : 100.0f;
+#else
     muInput.m_maxVelocityDelta = 100.0f;
+#endif
     muInput.m_surfaceVelocity = C->m_surfaceVelocity;
     if (C->QSupported())
         muInput.m_surfaceNormal = C->hkSupportNorm;
@@ -75,7 +82,15 @@ void bhkCharacterStateSwimming::Update(bhkCharacterController& arInput)
         {
             if ((float)rVelocity.getSimdAt(2) > 0.0f)
                 C->OutVelocity(2) = 0.0f;
+#ifdef TES4_FPS_UNLOCK
+            // calculateMovement (m_gain=1) and the >0 surface clamp reset OutVelocity(2) each frame;
+            // scaling gravity by dt above fWaterHeight slows surface settle/swim clamp speed by FPS/60.
+            fFactor = (C->StepInfo.m_deltaTime > 0.0f && fRefSwimStep - C->StepInfo.m_deltaTime > 1e-3f)
+                ? fRefSwimStep
+                : C->StepInfo.m_deltaTime;
+#else
             fFactor = C->StepInfo.m_deltaTime;
+#endif
         }
     }
     else if (C->fSwimFloatHeight < 0.5f)

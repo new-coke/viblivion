@@ -103,7 +103,7 @@ void bhkCharacterStateInAir::Update(bhkCharacterController& arInput)
 #ifdef TES4_FPS_UNLOCK
         // Scale per-step air steering/drag gain exponentially so midair deceleration matches the 1/60s reference step at any FPS.
         const float fRefStep = 1.0f / 60.0f;
-        if (arInput.StepInfo.m_deltaTime > 0.0f && fabsf(arInput.StepInfo.m_deltaTime - fRefStep) > 1e-6f
+        if (arInput.StepInfo.m_deltaTime > 0.0f && fRefStep - arInput.StepInfo.m_deltaTime > 1e-3f
             && fGain > 0.0f && fGain < 1.0f)
         {
             fGain = 1.0f - powf(1.0f - fGain, arInput.StepInfo.m_deltaTime / fRefStep);

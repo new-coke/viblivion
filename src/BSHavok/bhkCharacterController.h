@@ -629,6 +629,10 @@ protected:
     SInt32 iSupportCount;                  // 3B4. Name src: OR PDB
     bhkRigidBody* pSupportBody;                 // 3B8. Name src: OR PDB
     hkArray<hkRootCdPoint> LastManifold; // 3BC contact cache, preallocated for 5 points. Name src: OR PDB
+#ifdef TES4_FPS_UNLOCK
+    float fHighFpsLandingTime;
+    float fHighFpsLandingVelZ;
+#endif
 
 public:
     // Args src: OR PDB.
