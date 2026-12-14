@@ -456,10 +456,12 @@ MovieDecoder* MovieDecoder::Open(const char* apPath, MovieSinkFactory apSinkFact
         AVCodecParameters* pPar = p->pFormat->streams[i]->codecpar;
         if (pPar->codec_type != AVMEDIA_TYPE_AUDIO)
             continue;
-        if (pPar->sample_rate > 0 && VIBLIVION_AV_CODEC_CHANNELS(pPar) > 0 && (p->pAudio = Impl::OpenCodec(p->pFormat->streams[i])))
+        if (pPar->sample_rate > 0 && VIBLIVION_AV_CODEC_CHANNELS(pPar) > 0 &&
+            (p->pAudio = Impl::OpenCodec(p->pFormat->streams[i])))
         {
             p->uiAudioRate = (uint32_t)pPar->sample_rate;
-            p->uiAudioChannels = VIBLIVION_AV_CODEC_CHANNELS(pPar) > 2 ? 2 : (uint32_t)VIBLIVION_AV_CODEC_CHANNELS(pPar);
+            p->uiAudioChannels =
+                VIBLIVION_AV_CODEC_CHANNELS(pPar) > 2 ? 2 : (uint32_t)VIBLIVION_AV_CODEC_CHANNELS(pPar);
             p->pSink = apSinkFactory(apSinkContext, p->uiAudioRate, p->uiAudioChannels);
             if (p->pSink)
                 p->iAudio = (int)i;
