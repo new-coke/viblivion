@@ -172,6 +172,10 @@
 #include "TESShared/BSString.h"
 #include "TESShared/BSTempNodeManager.h"
 #include "TESShared/BSTexturePalette.h"
+#ifdef VIBLIVION
+#include "TESShared/FarDetail.h"
+#include "TESShared/TESTerrainLODManager.h"
+#endif
 #include "TESShared/ExteriorCellLoader.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/FaceGen/BSFaceGenAnimationData.h"
@@ -273,7 +277,12 @@ SettingT<INISettingCollection> fTreeLODMin("fTreeLODMin:LOD", 0.02f);
 // INIT PC1.2.1 0x009FC7C0 XB1.2.1 ? PC1.2 0x009FC4E0 PC1.1 0x009CECA0 PC1.0 0x009BEEF0 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F00 XB1.2.1 ? PC1.2 0x00A24C20 PC1.1 0x009F9AE0 PC1.0 0x009E8460 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1480C XB1.2.1 ? PC1.2 0x00B1480C PC1.1 0x00AFD24C PC1.0 0x00AE3C4C XB1.0 ?. Name src: OR PDB
+#ifdef VIBLIVION
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fTreeLODMax("fTreeLODMax:LOD", 4.0f);
+#else
 SettingT<INISettingCollection> fTreeLODMax("fTreeLODMax:LOD", 2.0f);
+#endif
 // INIT PC1.2.1 0x009FC820 XB1.2.1 ? PC1.2 0x009FC540 PC1.1 0x009CECC0 PC1.0 0x009BEF10 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F30 XB1.2.1 ? PC1.2 0x00A24C50 PC1.1 0x009F9AF0 PC1.0 0x009E8470 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14814 XB1.2.1 ? PC1.2 0x00B14814 PC1.1 0x00AFD2BC PC1.0 0x00AE3CBC XB1.0 ?. Name src: OR PDB
@@ -285,7 +294,12 @@ SettingT<INISettingCollection> fActorLODMin("fActorLODMin:LOD", 2.0f);
 // INIT PC1.2.1 0x009FC8E0 XB1.2.1 ? PC1.2 0x009FC600 PC1.1 0x009CED00 PC1.0 0x009BEF50 XB1.0 ?.
 // DEST PC1.2.1 0x00A24F90 XB1.2.1 ? PC1.2 0x00A24CB0 PC1.1 0x009F9B10 PC1.0 0x009E8490 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14824 XB1.2.1 ? PC1.2 0x00B14824 PC1.1 0x00AFD25C PC1.0 0x00AE3C5C XB1.0 ?. Name src: OR PDB
+#ifdef VIBLIVION
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fActorLODMax("fActorLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fActorLODMax("fActorLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FC940 XB1.2.1 ? PC1.2 0x009FC660 PC1.1 0x009CED20 PC1.0 0x009BEF70 XB1.0 ?.
 // DEST PC1.2.1 0x00A24FC0 XB1.2.1 ? PC1.2 0x00A24CE0 PC1.1 0x009F9B20 PC1.0 0x009E84A0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1482C XB1.2.1 ? PC1.2 0x00B1482C PC1.1 0x00AFD294 PC1.0 0x00AE3C94 XB1.0 ?. Name src: OR PDB
@@ -297,7 +311,12 @@ SettingT<INISettingCollection> fItemLODMin("fItemLODMin:LOD", 1.0f);
 // INIT PC1.2.1 0x009FCA00 XB1.2.1 ? PC1.2 0x009FC720 PC1.1 0x009CED60 PC1.0 0x009BEFB0 XB1.0 ?.
 // DEST PC1.2.1 0x00A25020 XB1.2.1 ? PC1.2 0x00A24D40 PC1.1 0x009F9B40 PC1.0 0x009E84C0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1483C XB1.2.1 ? PC1.2 0x00B1483C PC1.1 0x00AFD2E4 PC1.0 0x00AE3CE4 XB1.0 ?. Name src: OR PDB
+#ifdef VIBLIVION
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fItemLODMax("fItemLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fItemLODMax("fItemLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FCA60 XB1.2.1 ? PC1.2 0x009FC780 PC1.1 0x009CED80 PC1.0 0x009BEFD0 XB1.0 ?.
 // DEST PC1.2.1 0x00A25050 XB1.2.1 ? PC1.2 0x00A24D70 PC1.1 0x009F9B50 PC1.0 0x009E84D0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14844 XB1.2.1 ? PC1.2 0x00B14844 PC1.1 0x00AFD230 PC1.0 0x00AE3C30 XB1.0 ?. Name src: OR PDB
@@ -309,7 +328,12 @@ SettingT<INISettingCollection> fObjectLODMin("fObjectLODMin:LOD", 1.0f);
 // INIT PC1.2.1 0x009FCB20 XB1.2.1 ? PC1.2 0x009FC840 PC1.1 0x009CEDC0 PC1.0 0x009BF010 XB1.0 ?.
 // DEST PC1.2.1 0x00A250B0 XB1.2.1 ? PC1.2 0x00A24DD0 PC1.1 0x009F9B70 PC1.0 0x009E84F0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14854 XB1.2.1 ? PC1.2 0x00B14854 PC1.1 0x00AFD2A4 PC1.0 0x00AE3CA4 XB1.0 ?. Name src: OR PDB
+#ifdef VIBLIVION
+// Port: the view distance slider reaches farther.
+SettingT<INISettingCollection> fObjectLODMax("fObjectLODMax:LOD", 40.0f);
+#else
 SettingT<INISettingCollection> fObjectLODMax("fObjectLODMax:LOD", 15.0f);
+#endif
 // INIT PC1.2.1 0x009FCB80 XB1.2.1 ? PC1.2 0x009FC8A0 PC1.1 0x009CEDE0 PC1.0 0x009BF030 XB1.0 ?.
 // DEST PC1.2.1 0x00A250E0 XB1.2.1 ? PC1.2 0x00A24E00 PC1.1 0x009F9B80 PC1.0 0x009E8500 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B1485C XB1.2.1 ? PC1.2 0x00B1485C PC1.1 0x00AFD1F0 PC1.0 0x00AE3BF0 XB1.0 ?. Name src: OR PDB
@@ -361,6 +385,25 @@ static const char* const kacWindowed = "Windowed";
 static const char* const kacBorderless = "Borderless";
 static const char* const kacNative = "Native";
 static const char* const kacUltra = "Ultra";
+static const char* const kacPastRetail =
+    "This is beyond what the game shipped with. It can cost performance and memory.";
+// Retail tops of the view distance sliders (fTreeLODMax, fActorLODMax and the rest, grass distance).
+static const float kfRetailTreeLODMax = 2.0f;
+static const float kfRetailFadeLODMax = 15.0f;
+static const float kfRetailGrassMax = 8000.0f;
+static bool s_bWarnedPastRetail;   // the warning is shown once each time the menu opens
+static bool s_bSliderHeld;         // DoStillDown ran since the last DoIdle: a slider is being dragged
+static bool s_bSliderDragged;      // a drag ended: the sliders are checked once
+extern SettingT<GameSettingCollection> sOk;
+
+// Options past the retail maximum (the far detail ring, the longer slider ranges) warn once.
+static void WarnPastRetail()
+{
+    if (s_bWarnedPastRetail)
+        return;
+    s_bWarnedPastRetail = true;
+    Interface::CreateMessageMenu(kacPastRetail, 0, 0, sOk.uValue.str, 0);
+}
 #endif
 #ifdef XENON
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF15CC PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: inferred
@@ -457,6 +500,9 @@ void VideoMenu::DoStillDown(SInt32 id, Tile* tile)
 #endif
     if (index != 2 && !slider)
         return;
+#ifdef VIBLIVION
+    s_bSliderHeld = true;
+#endif
     InterfaceManager* manager = InterfaceManager::Instance(false, true);
     Tile* track = pTiles[index - 1];
 #if OBLIVION_VERSION < OBLIVION_1_2_0214 || defined(XENON)
@@ -493,6 +539,39 @@ extern SettingT<INISettingCollection> fObjectLODMin;
 // GLOBAL PC1.2.1 0x00B14854 XB1.2.1 ? PC1.2 0x00B14854 PC1.1 0x00AFD2A4 PC1.0 0x00AE3CA4 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> fObjectLODMax;
 // Current gamma.
+
+#ifdef VIBLIVION
+static float QGrassSliderMax();
+extern SettingT<INISettingCollection> fTreeLODMin;
+extern SettingT<INISettingCollection> fActorLODMin;
+
+// Whether a view distance slider stands past the retail top.
+bool VideoMenu::SlidersPastRetail()
+{
+    struct SliderRange
+    {
+        SInt32 iTile;
+        SettingT<INISettingCollection>* pMin;
+        SettingT<INISettingCollection>* pMax;
+        float fRetailMax;
+    };
+    const SliderRange kaRanges[] = {
+        {0xB, &fTreeLODMin, &fTreeLODMax, kfRetailTreeLODMax},
+        {0xD, &fActorLODMin, &fActorLODMax, kfRetailFadeLODMax},
+        {0xF, &fItemLODMin, &fItemLODMax, kfRetailFadeLODMax},
+        {0x11, &fObjectLODMin, &fObjectLODMax, kfRetailFadeLODMax},
+    };
+    for (const SliderRange& rRange : kaRanges)
+    {
+        float fMin = rRange.pMin->uValue.f;
+        float fValue = (rRange.pMax->uValue.f - fMin) * (pTiles[rRange.iTile]->GetFloat(Tile::eUser7) / 100.0f) + fMin;
+        if (fValue > rRange.fRetailMax + 0.01f)
+            return true;
+    }
+    float fGrass = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0f * (QGrassSliderMax() - 400.0f) + 400.0f;
+    return fGrass > kfRetailGrassMax + 1.0f;
+}
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005DDEA0 XB1.2.1 0x823641C0 PC1.2 0x005DDC90 PC1.1 0x005D02A0 PC1.0 0x005D0420 XB1.0 ?.
@@ -544,6 +623,20 @@ void VideoMenu::DoIdle()
         this->pMenu->Set(Tile::eUser3, 1.0f);
     if (pTiles[0x1B]->GetFloat(Tile::eUser7) < 100.0f && BSShaderManager::bDisplayLODLand)
         DoClick(9, pTiles[8]);
+#ifdef VIBLIVION
+    // Checked once a slider is let go, so the message does not cut a drag short.
+    if (s_bSliderHeld)
+    {
+        s_bSliderHeld = false;
+        s_bSliderDragged = true;
+    }
+    else if (s_bSliderDragged)
+    {
+        s_bSliderDragged = false;
+        if (!s_bWarnedPastRetail && SlidersPastRetail())
+            WarnPastRetail();
+    }
+#endif
 #endif
 }
 
@@ -772,11 +865,24 @@ extern NiTPointerMap<unsigned long, TallGrassShaderProperty::CachedGrass*> g_kCa
 extern NiTStringPointerMap<NiPointer<TallGrassShaderProperty::CachedGeometry> > g_kCachedGrassGeometryMap;
 extern NiTPointerMap<unsigned int, NiPointer<DistantLODShaderProperty::CachedGeometry> > g_kCachedDistantLODGeometryMap;
 
+#ifdef VIBLIVION
+// Far grass: the grass slider reaches as far as the loaded grid allows (8000 with the default grid).
+static float QGrassSliderMax()
+{
+    float fMax = TESTerrainLODManager::QGrassMaxDistance();
+    return fMax > 8000.0f ? fMax : 8000.0f;
+}
+void GrassIndexRemoveCell(SInt32 aiCellX, SInt32 aiCellY);   // TallGrassShaderProperty.cpp
+void GrassIndexRemoveChunk(UInt32 aiGrassID, long alSeed);
+#endif
 // Frees the cached grass blocks at a cell coordinate.
 // Name & args src: FNV PDB.
 // FUNCTION PC1.2.1 0x007C3AB0 XB1.2.1 0x826D5E08 PC1.2 0x007D24D0 PC1.1 0x00863330 PC1.0 0x00863200 XB1.0 ?.
 void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
 {
+#ifdef VIBLIVION
+    GrassIndexRemoveCell(aiCellX, aiCellY);
+#endif
     NiTMapIterator position = g_kCachedGrassMap.GetFirstPos();
     TallGrassShaderProperty::CachedGrass* pgrass = 0;
     unsigned long key;
@@ -801,6 +907,9 @@ void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
                     for (SInt32 i = 0; i < iCount; i++)
                     {
                         long lChunk = plChunks[i];
+#ifdef VIBLIVION
+                        GrassIndexRemoveChunk(pgrass->kGrassParam.iGrassID, lChunk);
+#endif
                         NiTList<long>* pChunks = &pgrass->kTerrainChunkList;
                         NiTListItem<long>* pFound = pChunks->FindPos(lChunk);
                         if (pFound)
@@ -911,6 +1020,7 @@ static const UInt32 kauiAnisoSteps[] = {0, 2, 4, 8, 16};
 static const UInt32 kauiLODSteps[] = {5, 10, 15, 20, 25};
 static const UInt32 kauiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
 static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
+static const UInt32 kauiFarDetailSteps[] = {0, 1, 2, 3, 4, 6, 8};   // FarDetail::SetCells caps it per platform
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -1234,7 +1344,11 @@ void VideoMenu::SetPortRowText()
                 pText = sOff.uValue.str;
             break;
         case ROW_LODRANGE:
-            snprintf(ac, sizeof(ac), "%u", uGridDistantCount.uValue.u);
+            // Past the retail top, the far detail ring's reach (a cell is 4096 units, about 58 m).
+            if (FarDetail::QCells())
+                snprintf(ac, sizeof(ac), "%u +%d m", uGridDistantCount.uValue.u, (int)(FarDetail::QCells() * 58.5f + 0.5f));
+            else
+                snprintf(ac, sizeof(ac), "%u", uGridDistantCount.uValue.u);
             break;
         case ROW_GRASS:
         {
@@ -1298,10 +1412,21 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
         break;
     case ROW_LODRANGE:
+    {
+        // Past the retail top step the far detail ring takes over, live from the next frame.
+        SInt32 iRing = FarDetail::QCells();
+        if (iRing || (bUp && uGridDistantCount.uValue.u >= kauiLODSteps[sizeof(kauiLODSteps) / sizeof(kauiLODSteps[0]) - 1]))
+        {
+            FarDetail::SetCells((SInt32)STEP(kauiFarDetailSteps, (UInt32)iRing, bUp));
+            if (FarDetail::QCells() > iRing)
+                WarnPastRetail();
+            break;
+        }
         // Trees reach 3/5 of the grid, the retail 25/15 ratio.
         uGridDistantCount.uValue.u = STEP(kauiLODSteps, uGridDistantCount.uValue.u, bUp);
         uGridDistantTreeRange.uValue.u = uGridDistantCount.uValue.u * 3 / 5;
         break;
+    }
     case ROW_GRASS:
         iMinGrassSize.uValue.i = (SInt32)STEP(kauiGrassSteps, (UInt32)iMinGrassSize.uValue.i, !bUp);
         break;
@@ -1401,7 +1526,11 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         NiBSLODNode::fLODFadeOutMultActors.uValue.f = (*fActorLODMax.GetFloatPtr() - *fActorLODMin.GetFloatPtr()) * (pTiles[0xD]->GetFloat(Tile::eUser7) / 100.0) + *fActorLODMin.GetFloatPtr();
         NiBSLODNode::fLODFadeOutMultItems.uValue.f = (*fItemLODMax.GetFloatPtr() - *fItemLODMin.GetFloatPtr()) * (pTiles[0xF]->GetFloat(Tile::eUser7) / 100.0) + *fItemLODMin.GetFloatPtr();
         NiBSLODNode::fLODFadeOutMultObjects.uValue.f = (*fObjectLODMax.GetFloatPtr() - *fObjectLODMin.GetFloatPtr()) * (pTiles[0x11]->GetFloat(Tile::eUser7) / 100.0) + *fObjectLODMin.GetFloatPtr();
+#ifdef VIBLIVION
+        fGrassEndDistance.uValue.f = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0 * (QGrassSliderMax() - 400.0f) + 400.0;
+#else
         fGrassEndDistance.uValue.f = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0 * 7600.0 + 400.0;
+#endif
         if (*fGrassEndDistance.GetFloatPtr() <= 400.5)
         {
             fGrassStartFadeDistance.uValue.f = fGrassEndDistance.uValue.f = 0.0f;
@@ -1409,7 +1538,13 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         }
         else
         {
+#ifdef VIBLIVION
+            // far grass: a fade band that grows with the distance
+            float fBand = *fGrassEndDistance.GetFloatPtr() * 0.15f;
+            fGrassStartFadeDistance.uValue.f = *fGrassEndDistance.GetFloatPtr() - (fBand > 1000.0f ? fBand : 1000.0f);
+#else
             fGrassStartFadeDistance.uValue.f = *fGrassEndDistance.GetFloatPtr() - 1000.0;
+#endif
             if (*fGrassStartFadeDistance.GetFloatPtr() < 0.0f)
                 fGrassStartFadeDistance.uValue.f = 0.0f;
         }
@@ -1759,6 +1894,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         SceneGraph::fDefaultFOV.uValue.f = 75.0f;
         iMaxAnisotropy.uValue.i = 0;
         rhi::SetAnisotropy(0);
+        FarDetail::SetCells(0);
 #ifndef __SWITCH__ // the Switch keeps its preset's scale and LOD
         iSceneScale.uValue.i = 100;
         uGridDistantCount.uValue.u = 25;
@@ -1831,8 +1967,13 @@ void VideoMenu::SetSliderValues()
     pTiles[0x11]->Set(Tile::eUser5, (fTile11 - fObjectLODMin.uValue.f) / (fObjectLODMax.uValue.f - fObjectLODMin.uValue.f) * 100.0f);
     pTiles[0x11]->Set(Tile::eUser5, 0.0f);
     pTiles[0x15]->Set(Tile::eUser5, -99999.0f);
+#ifdef VIBLIVION
+    float grass = min(QGrassSliderMax(), max(400.0f, fGrassEndDistance.uValue.f));
+    pTiles[0x15]->Set(Tile::eUser5, (grass - 400.0f) / (QGrassSliderMax() - 400.0f) * 100.0f);
+#else
     float grass = min(8000.0f, max(400.0f, fGrassEndDistance.uValue.f));
     pTiles[0x15]->Set(Tile::eUser5, (grass - 400.0f) / 7600.0f * 100.0f);
+#endif
     pTiles[0x15]->Set(Tile::eUser5, 0.0f);
     pTiles[0x1F]->Set(Tile::eUser5, -99999.0f);
     pTiles[0x1F]->Set(Tile::eUser5, (float)Renderer::iActorShadowCountInt.uValue.i);
@@ -2024,6 +2165,9 @@ bool VideoMenu::Create()
         pMenu->SetAntiAliasingText();
 #ifdef VIBLIVION
         s_iWindowMode = Renderer::QFullScreen() ? 1 : 0;
+        s_bWarnedPastRetail = false;
+        s_bSliderHeld = false;
+        s_bSliderDragged = false;
         pMenu->SetPortRowText();
         Main::SnapshotVideoSettings();
 #endif

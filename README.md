@@ -68,6 +68,11 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
   full speed after 0.4 seconds; a time of 0 turns it off
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
+- [LOD] iFarDetailCells=0: cells shown at full detail past each side of the loaded grid, 0 for none, up to 8 (2 on
+  Switch); the steps past 25 on the Video menu's LOD Range
+- [LOD] fLODFadeMinDistance=300: shortest fade distance of an object, before the fade sliders scale it
+- [Grass] fGrassFullDensityDistance=3000: grass thins out past this distance, 0 for full density everywhere
+- [Grass] fGrassBuildBudgetMS=1.5: main-thread milliseconds a frame may spend placing grass
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 

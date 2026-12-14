@@ -1738,6 +1738,15 @@ public:
     // Name & args src: FNV PDB.
     // FUNCTION PC1.2.1 0x007C3AB0 XB1.2.1 0x826D5E08 PC1.2 0x007D24D0 PC1.1 0x00863330 PC1.0 0x00863200 XB1.0 ?.
     static void RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY);
+#ifdef VIBLIVION
+    // Port: index of built grass chunks with their cell and density level; far grass has too many to search lists.
+    static void IndexAddChunk(UInt32 aiGrassID, long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY);
+    // The density level a chunk was built at, or -1 when it is not built.
+    static SInt32 QChunkLevel(long alTerrainChunkSeed);
+    // Marks a chunk built (at a density level) once all its grass types were placed.
+    static void SetChunkLevel(long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY, SInt32 aiLevel);
+    static void IndexClear();
+#endif
 };
 
 // CLASS SpeedTreeShaderLightingProperty. Name src: EXE

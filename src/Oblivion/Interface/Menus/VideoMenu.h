@@ -199,6 +199,7 @@ public:
     // Port rows appended to the retail list (tile ids 49 on).
     void SetPortRowText();
     bool DoPortClick(SInt32 aiID);
+    bool SlidersPastRetail();
     // The retail XML with the port rows added, or 0 when the file does not have the expected shape (a mod's menu).
     static Tile* ReadWithPortRows(Tile* apRoot);
 #endif
