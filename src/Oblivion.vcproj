@@ -117,6 +117,10 @@
 			RelativePath="Repro.h"
 			>
 		</File>
+		<File
+			RelativePath="FarDetail.h"
+			>
+		</File>
 		<Filter
 			Name="SDK\BSMemory"
 			>
@@ -502,10 +506,6 @@
 			</File>
 			<File
 				RelativePath="TESShared\GridDistant.cpp"
-				>
-			</File>
-			<File
-				RelativePath="TESShared\FarDetail.cpp"
 				>
 			</File>
 			<File
@@ -2199,6 +2199,10 @@
 		</File>
 		<File
 			RelativePath="Repro.cpp"
+			>
+		</File>
+		<File
+			RelativePath="FarDetail.cpp"
 			>
 		</File>
 		<Filter

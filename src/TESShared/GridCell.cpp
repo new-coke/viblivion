@@ -48,6 +48,10 @@ bool GridCellArray::bRecreateCanopyShadowMaskTexture = true;
 // DEST PC1.2.1 0x00A187A0 XB1.2.1 ? PC1.2 0x00A184C0 PC1.1 0x009F0210 PC1.0 0x009DEBC0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B06A2C XB1.2.1 0x82A704CC PC1.2 0x00B06A2C PC1.1 0x00AEF1F0 PC1.0 0x00AD84C0 XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> uGridsToLoad("uGridsToLoad:General", (SInt32)0x00000005);
+#ifdef VIBLIVION
+// [LOD] iFarDetailCells (port, FarDetail.cpp): cells of full detail past each side of the loaded grid; 0 is off.
+SettingT<INISettingCollection> iFarDetailCells("iFarDetailCells:LOD", 0);
+#endif
 
 // FUNCTION PC1.2.1 0x00483570 XB1.2.1 0x821ADDA8 PC1.2 0x00483390 PC1.1 0x0047C300 PC1.0 0x0047C440 XB1.0 ?.
 

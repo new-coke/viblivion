@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
 #include "BSShared/BSAssert.h"
 #ifdef VIBLIVION
-#include "TESShared/FarDetail.h"
+#include "FarDetail.h"
 #endif
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"

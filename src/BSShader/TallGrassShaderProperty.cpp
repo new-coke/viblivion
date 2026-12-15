@@ -292,6 +292,10 @@
 #include "TESShared/TESWeather.h"
 #include "TESShared/TESWorldSpace.h"
 #include "TESShared/ThreadSafeStructures.h"
+#ifdef VIBLIVION
+#include <unordered_map>
+#include <unordered_set>
+#endif
 
 // INIT PC1.2.1 0x00A111B0 XB1.2.1 ? PC1.2 0x00A04780 PC1.1 0x009EE1D0 PC1.0 0x009DCB80 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B43350 XB1.2.1 0x82A87948 PC1.2 0x00B9EE90 PC1.1 0x00B69248 PC1.0 0x00B4F5C8 XB1.0 ?. Name src: Gamebryo 1.2.2.6
@@ -891,8 +895,6 @@ TallGrassShaderProperty::~TallGrassShaderProperty()
 }
 
 #ifdef VIBLIVION
-#include <unordered_map>
-#include <unordered_set>
 // Port: built chunks by grass type (key: type << 32 | seed), and per chunk seed its cell and density level.
 struct GrassChunkInfo
 {
@@ -902,6 +904,13 @@ struct GrassChunkInfo
 };
 static std::unordered_set<unsigned long long> s_kGrassChunks;
 static std::unordered_map<UInt32, GrassChunkInfo> s_kGrassChunkInfo;
+// Caps on far grass: built chunks (512 units square) and chunk-type entries; the handheld's memory is tight.
+#ifdef __SWITCH__
+static const size_t kuiMaxGrassChunks = 1024;
+#else
+static const size_t kuiMaxGrassChunks = 6144;
+#endif
+static const size_t kuiMaxGrassEntries = kuiMaxGrassChunks * 8;
 
 static inline unsigned long long GrassChunkKey(UInt32 aiGrassID, long alSeed)
 {
@@ -929,6 +938,12 @@ void TallGrassShaderProperty::SetChunkLevel(long alTerrainChunkSeed, SInt32 aiCe
 {
     GrassChunkInfo kInfo = {aiCellX, aiCellY, aiLevel};
     s_kGrassChunkInfo[(UInt32)alTerrainChunkSeed] = kInfo;
+}
+
+bool TallGrassShaderProperty::QIndexFull(float afShare)
+{
+    return (float)s_kGrassChunkInfo.size() >= (float)kuiMaxGrassChunks * afShare
+        || (float)s_kGrassChunks.size() >= (float)kuiMaxGrassEntries * afShare;
 }
 
 void TallGrassShaderProperty::IndexClear()

@@ -188,7 +188,7 @@
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/BSTimer.h"
 #ifdef VIBLIVION
-#include "TESShared/FarDetail.h"
+#include "FarDetail.h"
 #endif
 #include "TESShared/DistantLODLoader.h"
 #include "TESShared/ExteriorCellLoader.h"
@@ -4490,6 +4490,9 @@ void TES::CleanupTemporaryParticleCache()
 // FUNCTION PC1.2.1 0x004466F0 XB1.2.1 0x8215A628 PC1.2 0x00446990 PC1.1 0x00441600 PC1.0 0x00441690 XB1.0 ?.
 TES::~TES()
 {
+#ifdef VIBLIVION
+	FarDetail::Shutdown();   // its NiPointer statics would otherwise be released after Gamebryo
+#endif
 	pDataHandler->SetClearingData(true);
 #ifdef VIBLIVION
 	BSTaskThread::StopAll();   // stop IO and clone workers before releasing loaders, bound objects, or forms

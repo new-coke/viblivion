@@ -112,6 +112,8 @@ public:
     static float QGrassMaxDistance();
     // Port, far grass: UpdateGrass over every loaded cell within the grass range.
     static void UpdateFarGrass(NiPoint3 apCameraPosition, NiPoint3 apCameraDirection, float afStart, float afEnd, float afUpdateAngle);
+    // Port, far grass: drops all grass when far grass turns on or off.
+    static void ResetFarGrass();
 #endif
     // Turns the LOD terrain on or off and reloads around the player.
     // Name & args src: OR PDB.

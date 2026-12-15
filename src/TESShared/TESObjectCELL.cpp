@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectCELL.cpp).
 #include "BSShared/BSAssert.h"
 #ifdef VIBLIVION
-#include "TESShared/FarDetail.h"
+#include "FarDetail.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -3939,6 +3939,20 @@ void TESObjectCELL::UpdateTrees()
     }
     TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
 }
+
+#ifdef VIBLIVION
+void TESObjectCELL::SetTreesCulled(bool abCulled)
+{
+    TESObjectCELL::CellRefObjectThreadLock.LockEnter(this);
+    for (BSSimpleList<TESObjectREFR*>* pNode = &listReferences; pNode; pNode = pNode->m_pkNext)
+    {
+        TESObjectREFR* pRef = pNode->m_item;
+        if (pRef && !pRef->HasTemp3D() && pRef->GetObjectReference()->GetFormType() == TREE_ID && pRef->Get3D())
+            pRef->Get3D()->SetAppCulled(abCulled);
+    }
+    TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
+}
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004CFF80 XB1.2.1 ? PC1.2 0x004CFFD0 PC1.1 0x004CBAC0 PC1.0 0x004CBC10 XB1.0 ?.

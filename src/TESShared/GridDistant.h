@@ -113,8 +113,8 @@ public:
     // FUNCTION PC1.2.1 0x00483CD0 XB1.2.1 0x821AF8A8 PC1.2 0x00483AF0 PC1.1 0x0047C7A0 PC1.0 0x0047C910 XB1.0 ?.
     void SetLocalDLODCellsCulled(bool abCulled);
 #ifdef VIBLIVION
-    // Culls the distant LOD (objects and tree billboards) of a cell the far detail ring shows at full detail.
-    void HideCellLOD(SInt32 aiX, SInt32 aiY);
+    // Culls the distant LOD objects of a cell the far detail ring shows at full detail, and its LOD trees too.
+    void HideCellLOD(SInt32 aiX, SInt32 aiY, bool abTrees);
 #endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00483750 XB1.2.1 0x821AF810 PC1.2 0x00483570 PC1.1 0x0047C370 PC1.0 0x0047C4B0 XB1.0 ?.

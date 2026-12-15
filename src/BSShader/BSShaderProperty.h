@@ -1746,6 +1746,8 @@ public:
     // Marks a chunk built (at a density level) once all its grass types were placed.
     static void SetChunkLevel(long alTerrainChunkSeed, SInt32 aiCellX, SInt32 aiCellY, SInt32 aiLevel);
     static void IndexClear();
+    // Whether the index holds the cap of built chunks or of their grass types, or the given share of it.
+    static bool QIndexFull(float afShare = 1.0f);
 #endif
 };
 

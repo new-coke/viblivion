@@ -780,6 +780,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004CD000 XB1.2.1 0x8220FD20 PC1.2 0x004CD030 PC1.1 0x004C6490 PC1.0 0x004C6530 XB1.0 ?.
     void UpdateTrees();
+#ifdef VIBLIVION
+    // Port: culls or shows the 3D of the tree references (far detail ring cells past tree range keep LOD trees).
+    void SetTreesCulled(bool abCulled);
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004CFF80 XB1.2.1 ? PC1.2 0x004CFFD0 PC1.1 0x004CBAC0 PC1.0 0x004CBC10 XB1.0 ?.
     void GetLocalMapTexturePath(BSStringT<char>& apPath);
