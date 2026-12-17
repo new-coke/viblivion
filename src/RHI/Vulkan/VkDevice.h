@@ -475,7 +475,8 @@ struct FrameSlot
     VkDeviceSize ringOffset = 0;
     std::vector<GpuBuffer> overflow;  // extra ring buffers allocated when the ring ran out
     std::vector<std::function<void()>> deferred;  // run when this slot's serial completes
-    std::vector<VkDescriptorPool> samplerPools;  // sampler sets without VK_KHR_push_descriptor; [samplerPool] is current
+    std::vector<VkDescriptorPool>
+        samplerPools;  // sampler sets without VK_KHR_push_descriptor; [samplerPool] is current
     size_t samplerPool = 0;
 };
 
@@ -853,8 +854,9 @@ public:
     void BeginRenderingIfNeeded();
     // Without VK_KHR_dynamic_rendering: render pass objects (VkRenderPass.cpp).
     bool m_bRendering = true;  // VK_KHR_dynamic_rendering
-    bool m_bEds2 = true;       // VK_EXT_extended_dynamic_state2
+    bool m_bEds2 = true;  // VK_EXT_extended_dynamic_state2
     bool m_bPushDescriptors = true;
+    bool m_bSync2 = true;  // VK_KHR_synchronization2, else 1.0 barriers and submits (VkBaseline.cpp)
     struct RenderPassKey
     {
         VkFormat color[kMaxRenderTargets];  // UNDEFINED: unused slot
@@ -876,7 +878,7 @@ public:
     VkRenderPass GetRenderPass(const RenderPassKey& k);
     VkRenderPass PipelineRenderPass(const PipelineKey& k);
     VkFramebuffer GetFramebuffer(const FramebufferKey& k, uint32_t uiCount);
-    void BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo);
+    void BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo, VkSurfaceObj* pDS);
     void ForgetAttachmentView(VkImageView hView);
     void DestroyRenderPasses();
     VkDescriptorSet AllocSamplerSet();

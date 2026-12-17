@@ -662,7 +662,8 @@ void VulkanDevice::EvictPipelines()
 bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
 {
     DrawBindings& db = s_kDraw;
-    if (!m_pDecl)
+    VkVertexDeclObj* pDecl = m_pDecl;
+    if (!pDecl)
     {
         if (!m_bLoggedDrawFail)
             Log("Vulkan: draw without a vertex declaration skipped");
@@ -788,14 +789,15 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     k.vs = db.vs->module;
     k.ps = db.ps->module;
     k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
-    k.depthBias = !m_bEds2 && (AsFloat(m_adwRS[D3DRS_DEPTHBIAS]) != 0.0f || AsFloat(m_adwRS[D3DRS_SLOPESCALEDEPTHBIAS]) != 0.0f);
+    k.depthBias =
+        !m_bEds2 && (AsFloat(m_adwRS[D3DRS_DEPTHBIAS]) != 0.0f || AsFloat(m_adwRS[D3DRS_SLOPESCALEDEPTHBIAS]) != 0.0f);
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
     static thread_local const ShaderModule* s_pAttrVS;
     static thread_local VkVertexDeclObj* s_pAttrDecl;
     static thread_local uint64_t s_uiAttrDeclHash;
     static thread_local uint32_t s_uiAttrCount, s_uiAttrMask;
     static thread_local VertexAttribKey s_akAttr[16];
-    if (s_pAttrVS == db.vs && s_pAttrDecl == m_pDecl && s_uiAttrDeclHash == m_pDecl->m_uiHash)
+    if (s_pAttrVS == db.vs && s_pAttrDecl == pDecl && s_uiAttrDeclHash == pDecl->m_uiHash)
     {
         k.attribCount = s_uiAttrCount;
         k.bindingMask = s_uiAttrMask;
@@ -803,7 +805,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     }
     else
     {
-        const std::vector<D3DVERTEXELEMENT9>& kElems = m_pDecl->m_kElements;
+        const std::vector<D3DVERTEXELEMENT9>& kElems = pDecl->m_kElements;
         for (uint16_t& v : db.streamOf)
             v = 0xFFFF;
         for (const DxsoVertexInput& in : db.vs->info.vsInputs)
@@ -841,8 +843,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             k.bindingMask |= 1u << a.binding;
         }
         s_pAttrVS = db.vs;
-        s_pAttrDecl = m_pDecl;
-        s_uiAttrDeclHash = m_pDecl->m_uiHash;
+        s_pAttrDecl = pDecl;
+        s_uiAttrDeclHash = pDecl->m_uiHash;
         s_uiAttrCount = k.attribCount;
         s_uiAttrMask = k.bindingMask;
         memcpy(s_akAttr, k.attribs, sizeof(s_akAttr));

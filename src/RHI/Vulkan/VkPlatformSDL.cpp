@@ -124,6 +124,8 @@ void* GetPrimaryMonitor()
     return (void*)(intptr_t)1;   // display index 0; non-null as an HMONITOR
 }
 
+void ShowFatalError(const char* pText) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Oblivion", pText, Window()); }
+
 }  // namespace platform
 }  // namespace vk
 }  // namespace rhi

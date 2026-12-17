@@ -93,6 +93,8 @@ void* GetPrimaryMonitor()
     return MonitorFromPoint(kOrigin, MONITOR_DEFAULTTOPRIMARY);
 }
 
+void ShowFatalError(const char* pText) { MessageBoxA(0, pText, "Oblivion", MB_OK | MB_ICONERROR); }
+
 }  // namespace platform
 }  // namespace vk
 }  // namespace rhi

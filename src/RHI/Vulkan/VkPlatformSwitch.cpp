@@ -66,6 +66,8 @@ void* GetPrimaryMonitor()
     return (void*)(intptr_t)1;
 }
 
+void ShowFatalError(const char*) {}   // no dialog: RHI.log has the reason
+
 }  // namespace platform
 }  // namespace vk
 }  // namespace rhi

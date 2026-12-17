@@ -31,6 +31,8 @@ void MakeFullscreenWindow(void* pNativeWindow);
 void EnumDisplayModes(std::vector<DisplayMode>& kOut);
 DisplayMode GetCurrentDisplayMode();
 void* GetPrimaryMonitor();
+// Tells the player why the game is closing; returns once dismissed.
+void ShowFatalError(const char* pText);
 
 }  // namespace platform
 }  // namespace vk

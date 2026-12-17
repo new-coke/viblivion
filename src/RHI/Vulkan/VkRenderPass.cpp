@@ -60,7 +60,8 @@ VkRenderPass VulkanDevice::GetRenderPass(const RenderPassKey& k)
                                          VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     const VkAccessFlags eWrite = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     const VkAccessFlags eRead = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-    VkSubpassDependency kDep = {VK_SUBPASS_EXTERNAL, 0, eStages, eStages, eWrite, eRead | eWrite, VK_DEPENDENCY_BY_REGION_BIT};
+    VkSubpassDependency kDep = {VK_SUBPASS_EXTERNAL,        0, eStages, eStages, eWrite, eRead | eWrite,
+                                VK_DEPENDENCY_BY_REGION_BIT};
     VkRenderPassCreateInfo kInfo = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     kInfo.attachmentCount = n;
     kInfo.pAttachments = akAtt;

@@ -17,6 +17,7 @@
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/Vulkan/VkPlatform.h"
 
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -47,6 +48,14 @@ void ReportVkError(const char* pExpr, VkResult eResult, const char* pFile, int i
     static int s_iCount;
     if (s_iCount++ < 50)
         Log("Vulkan: %s failed: %s (%d) at %s:%d", pExpr, VkResultName(eResult), (int)eResult, pFile, iLine);
+    // A lost device never comes back (D3D9's Reset can't recreate it): close instead of drawing nothing forever.
+    static std::atomic<bool> s_bLost;
+    if (eResult != VK_ERROR_DEVICE_LOST || s_bLost.exchange(true))
+        return;
+    Log("Vulkan: device lost, closing");
+    platform::ShowFatalError("The graphics driver stopped responding (Vulkan device lost), so the game has to close.\n"
+                             "RHI.log has the details.");
+    _Exit(1);
 }
 
 // VK_EXT_layer_settings (newer validation layers); declared here because the bundled headers predate it.
@@ -352,7 +361,7 @@ bool VulkanInstance::Init(std::string& error)
     }
     if (iBest < 0)
     {
-        error = "no GPU with Vulkan 1.2, dynamic rendering, synchronization2 and extended dynamic state";
+        error = "no GPU with Vulkan 1.2 and extended dynamic state";
         return false;
     }
     m_hPhysical = kDevs[iBest];

@@ -299,6 +299,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     }
     m_bRendering = kCore.bRendering;
     m_bEds2 = kCore.bEds2;
+    m_bSync2 = kCore.bSync2;
     baseline::Enable kCoreEnable;
     VkPhysicalDeviceVulkan12Features e12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     e12.timelineSemaphore = VK_TRUE;
@@ -401,8 +402,8 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         vkGetPhysicalDeviceProperties2(m_hPhysical, &kP2);
         const VkPhysicalDeviceLimits& l = kP2.properties.limits;
         if ((m_bPushDescriptors && kPush.maxPushDescriptors < 20) || l.maxBoundDescriptorSets < 2 ||
-            l.maxDescriptorSetUniformBuffersDynamic < 4 ||
-            l.maxPerStageDescriptorSamplers < 16 || l.maxVertexInputBindings < 17 || l.maxVertexInputAttributes < 16 ||
+            l.maxDescriptorSetUniformBuffersDynamic < 4 || l.maxPerStageDescriptorSamplers < 16 ||
+            l.maxVertexInputBindings < 17 || l.maxVertexInputAttributes < 16 ||
             l.maxColorAttachments < kMaxRenderTargets || l.maxClipDistances < 6)
         {
             error = "device limits below the minimum (see viblivion_profiles.json)";
@@ -632,9 +633,10 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     StartShaderWorkers();
     StartPrewarm();
     Log("Vulkan: graphics pipeline libraries %s", m_bGPL ? "on" : "off");
-    if (!m_bRendering || !m_bEds2 || !m_bPushDescriptors)
-        Log("Vulkan: fallbacks:%s%s%s", m_bRendering ? "" : " render pass objects;", m_bEds2 ? "" : " static depth bias enable;",
-            m_bPushDescriptors ? "" : " sampler descriptor pools;");
+    if (!m_bRendering || !m_bEds2 || !m_bPushDescriptors || !m_bSync2)
+        Log("Vulkan: fallbacks:%s%s%s%s", m_bRendering ? "" : " render pass objects;",
+            m_bEds2 ? "" : " static depth bias enable;", m_bPushDescriptors ? "" : " sampler descriptor pools;",
+            m_bSync2 ? "" : " 1.0 barriers and submits;");
     if (const char* pTrace = getenv("VK_RHI_TRACE_FRAME"))
         m_uiTraceFrame = _strtoui64(pTrace, 0, 10);
     ResetDeviceState(this);
@@ -1205,7 +1207,7 @@ VkImageLayout VulkanDevice::SampledLayout(const GpuImage& kImg) const
 // ---- render targets -----------------------------------------------------------------------------------------------
 
 // The same pass as a render pass object (no VK_KHR_dynamic_rendering).
-void VulkanDevice::BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo)
+void VulkanDevice::BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& kInfo, VkSurfaceObj* pDS)
 {
     RenderPassKey rk;
     FramebufferKey fk;
@@ -1228,11 +1230,12 @@ void VulkanDevice::BeginRenderPass(VkCommandBuffer hCmd, const VkRenderingInfo& 
     }
     if (kInfo.pDepthAttachment)
     {
-        const GpuImage& img = m_pDS->m_pStorage->img;
+        const GpuImage& img = pDS->m_pStorage->img;
         rk.depth = img.format;
         rk.samples = (uint8_t)img.samples;
         rk.depthLoad = (uint8_t)kInfo.pDepthAttachment->loadOp;
-        rk.stencilLoad = (uint8_t)(kInfo.pStencilAttachment ? kInfo.pStencilAttachment->loadOp : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        rk.stencilLoad =
+            (uint8_t)(kInfo.pStencilAttachment ? kInfo.pStencilAttachment->loadOp : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
         akClear[n].depthStencil.depth = kInfo.pDepthAttachment->clearValue.depthStencil.depth;
         if (kInfo.pStencilAttachment)
             akClear[n].depthStencil.stencil = kInfo.pStencilAttachment->clearValue.depthStencil.stencil;
@@ -1278,7 +1281,7 @@ void VulkanDevice::BeginRenderingIfNeeded()
     PendingClear kClear = m_kPendingClear;
     m_kPendingClear = PendingClear();
     VkRenderingAttachmentInfo akColor[kMaxRenderTargets];
-    uint32_t uiColorCount = 0;
+    uint32_t uiColorCount = 0, uiSamples = 0;
     uint32_t w = ~0u, h = ~0u;
     for (uint32_t i = 0; i < kMaxRenderTargets; i++)
     {
@@ -1301,6 +1304,7 @@ void VulkanDevice::BeginRenderingIfNeeded()
             Transition(hCmd, img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             img.lastUse = img.lastMainUse = m_uiSerial;
             a.imageView = p->AttachmentView();
+            uiSamples = img.samples;
             w = std::min(w, p->Width());
             h = std::min(h, p->Height());
             uiColorCount = i + 1;
@@ -1308,18 +1312,24 @@ void VulkanDevice::BeginRenderingIfNeeded()
     }
     VkRenderingAttachmentInfo kDepth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo kStencil = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    bool bDepth = m_pDS && m_pDS->m_pStorage->hasImage;
+    VkSurfaceObj* pDS = m_pDS && m_pDS->m_pStorage->hasImage ? m_pDS : nullptr;
+    // After a live MSAA change the engine's single-sample targets keep the multisampled auto depth: use its 1x twin.
+    if (pDS && uiSamples && pDS->m_pStorage->img.samples != uiSamples)
+        pDS = pDS == m_pAutoDepth && m_pAutoDepth1x && m_pAutoDepth1x->m_pStorage->img.samples == uiSamples
+                  ? m_pAutoDepth1x
+                  : nullptr;
+    bool bDepth = pDS != nullptr;
     if (bDepth)
     {
-        GpuImage& img = m_pDS->m_pStorage->img;
+        GpuImage& img = pDS->m_pStorage->img;
         bool bFresh = img.layout == VK_IMAGE_LAYOUT_UNDEFINED;
         Transition(hCmd, img, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         img.lastUse = img.lastMainUse = m_uiSerial;
-        kDepth.imageView = m_pDS->AttachmentView();
+        kDepth.imageView = pDS->AttachmentView();
         kDepth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         kDepth.loadOp = bFresh ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
         kDepth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        if (m_bDepth1xClear && m_bBackBufferSingle && m_pDS->m_pStorage == m_pAutoDepth->m_pStorage)
+        if (m_bDepth1xClear && m_bBackBufferSingle && pDS->m_pStorage == m_pAutoDepth->m_pStorage)
         {
             kDepth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             kDepth.clearValue.depthStencil = {1.0f, 0};
@@ -1338,13 +1348,13 @@ void VulkanDevice::BeginRenderingIfNeeded()
         }
         if (!uiColorCount)
         {
-            w = m_pDS->Width();
-            h = m_pDS->Height();
+            w = pDS->Width();
+            h = pDS->Height();
         }
         else
         {
-            w = std::min(w, m_pDS->Width());
-            h = std::min(h, m_pDS->Height());
+            w = std::min(w, pDS->Width());
+            h = std::min(h, pDS->Height());
         }
     }
     if (w == ~0u)
@@ -1357,14 +1367,14 @@ void VulkanDevice::BeginRenderingIfNeeded()
     if (bDepth)
     {
         kInfo.pDepthAttachment = &kDepth;
-        if (m_pDS->m_pStorage->img.aspect & VK_IMAGE_ASPECT_STENCIL_BIT)
+        if (pDS->m_pStorage->img.aspect & VK_IMAGE_ASPECT_STENCIL_BIT)
             kInfo.pStencilAttachment = &kStencil;
     }
     g_aStatPasses.fetch_add(1, std::memory_order_relaxed);
     if (m_bRendering)
         vkCmdBeginRendering(hCmd, &kInfo);
     else
-        BeginRenderPass(hCmd, kInfo);
+        BeginRenderPass(hCmd, kInfo, pDS);
     for (VkQueryObj* q : m_kActiveQueries)
         BeginQuerySegment(q);
     m_bInRendering = true;
