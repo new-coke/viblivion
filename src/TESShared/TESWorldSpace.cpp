@@ -33,6 +33,9 @@
 #include <ctype.h>
 #include "RHI/D3DXMath.h"
 #include <float.h>
+#ifdef VIBLIVION
+#include <mutex>
+#endif
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiInterpolator.h"
@@ -251,6 +254,34 @@
 #include "BSHavok/bhkMouseSpringAction.h"
 #include "TESShared/GlobalFunc.h"
 
+#ifdef VIBLIVION
+// Guards pCellMap container operations only (leaf-level; never held across disk I/O or TESObjectCELL calls).
+static std::mutex s_kCellMapMutex;
+// Serializes LoadCell state (pLastLoadedWorld/Cell, loading flags, duplicate-coord creation) without blocking per-frame cell lookups.
+static std::mutex s_kLoadCellMutex;
+
+struct ScopedCellMapLock
+{
+    ScopedCellMapLock() { s_kCellMapMutex.lock(); }
+    ~ScopedCellMapLock() { s_kCellMapMutex.unlock(); }
+};
+
+static void AppendCellMapValues(TESWorldSpaceCellMap* apCellMap, std::vector<TESObjectCELL*>& arCells)
+{
+    if (!apCellMap)
+        return;
+    void* it = apCellMap->GetFirstPos();
+    while (it)
+    {
+        int ignore;
+        TESObjectCELL* pCell = 0;
+        apCellMap->GetNext(it, ignore, pCell);
+        if (pCell)
+            arCells.push_back(pCell);
+    }
+}
+#endif
+
 // Specializations defined below, declared before first use (clang).
 template <> NiTPointerMap<int, TESObjectCELL*>::~NiTPointerMap();
 
@@ -392,6 +423,20 @@ void TESWorldSpace::Copy(TESForm* apCopy)
     pWorldWater = pCopy->GetWaterType();
     memcpy(&WorldMapData, pCopy->GetWorldMapData(), sizeof(WorldMapData));
     this->eMusicType = pCopy->eMusicType;
+#ifdef VIBLIVION
+    {
+        ScopedCellMapLock kCellMapLock;
+        pCellMap->RemoveAll();
+        void* it = pCopy->pCellMap->GetFirstPos();
+        while (it)
+        {
+            int key;
+            TESObjectCELL* pCell = 0;
+            pCopy->pCellMap->GetNext(it, key, pCell);
+            this->pCellMap->SetAt(key, pCell);
+        }
+    }
+#else
     pCellMap->RemoveAll();
     void* it = pCopy->pCellMap->GetFirstPos();
     while (it)
@@ -401,6 +446,7 @@ void TESWorldSpace::Copy(TESForm* apCopy)
         pCopy->pCellMap->GetNext(it, key, pCell);
         this->pCellMap->SetAt(key, pCell);
     }
+#endif
 }
 
 // Name & args src: OR PDB.
@@ -511,9 +557,18 @@ TESWorldSpace::~TESWorldSpace()
     TESForm::ClearData();
     FreeSubSpaceList();
     ClearCellMap();
+#ifdef VIBLIVION
+    {
+        ScopedCellMapLock kCellMapLock;
+        if (pCellMap)
+            delete this->pCellMap;
+        pCellMap = 0;
+    }
+#else
     if (pCellMap)
         delete this->pCellMap;
     pCellMap = 0;
+#endif
     if (pPersistentCell)
         delete this->pPersistentCell;
     pPersistentCell = 0;
@@ -633,6 +688,19 @@ bool TESWorldSpace::Load(TESFile* apFile)
         if (!apFile->NextChunk())
             break;
     }
+#ifdef VIBLIVION
+    {
+        ScopedCellMapLock kCellMapLock;
+        if (!pCellMap->GetCount() && !GetSmallWorld())
+        {
+            delete this->pCellMap;
+            if (IsDefaultForm())
+                pCellMap = new TESWorldSpaceCellMap(7001);
+            else
+                pCellMap = new TESWorldSpaceCellMap(701);
+        }
+    }
+#else
     if (!pCellMap->GetCount() && !GetSmallWorld())
     {
         delete this->pCellMap;
@@ -641,6 +709,7 @@ bool TESWorldSpace::Load(TESFile* apFile)
         else
             pCellMap = new TESWorldSpaceCellMap(701);
     }
+#endif
     return true;
 }
 
@@ -684,6 +753,23 @@ void TESWorldSpace::Save()
 TESForm* TESWorldSpace::CreateDuplicateForm(bool abCreateEditorID, NiTPointerMap<TESForm*, TESForm*>* apCopyMap)
 {
     TESWorldSpace* pdupworld = dynamic_cast<TESWorldSpace*>(TESForm::CreateDuplicateForm(abCreateEditorID, apCopyMap)); // 0x46C360
+#ifdef VIBLIVION
+    std::vector<TESObjectCELL*> kCells;
+    {
+        ScopedCellMapLock kCellMapLock;
+        pdupworld->pCellMap->RemoveAll(); // 0x7C2A40
+        AppendCellMapValues(this->pCellMap, kCells);
+    }
+    for (TESObjectCELL* pcell : kCells)
+    {
+        TESObjectCELL* pdupcell = dynamic_cast<TESObjectCELL*>(pcell->CreateDuplicateForm(false, apCopyMap));
+        if (pdupcell)
+        {
+            pdupcell->SetAltered(true);
+            pdupworld->AddCell(pdupcell);
+        }
+    }
+#else
     pdupworld->pCellMap->RemoveAll(); // 0x7C2A40
     void* it = this->pCellMap->GetFirstPos();
     while (it)
@@ -701,6 +787,7 @@ TESForm* TESWorldSpace::CreateDuplicateForm(bool abCreateEditorID, NiTPointerMap
             }
         }
     }
+#endif
     TESObjectCELL* oldCell = pPersistentCell;
     if (oldCell)
     {
@@ -1107,6 +1194,19 @@ SInt32 TESWorldSpace::GetIndexForCellCoord(SInt32 aiX, SInt32 aiY)
 // FUNCTION PC1.2.1 0x004F0030 XB1.2.1 0x822346A0 PC1.2 0x004F00A0 PC1.1 0x004E5C90 PC1.0 0x004E6050 XB1.0 ?.
 void TESWorldSpace::ClearCellMap()
 {
+#ifdef VIBLIVION
+    // Snapshot and clear pCellMap under CellMapLock, then delete cells outside the lock
+    // so ~TESObjectCELL / ~TESForm never nests CellMapLock -> AllFormsLock.
+    std::vector<TESObjectCELL*> kCells;
+    {
+        ScopedCellMapLock kCellMapLock;
+        if (!((UInt8)(iFormFlags >> 14) & 1))
+            AppendCellMapValues(this->pCellMap, kCells);
+        pCellMap->RemoveAll();
+    }
+    for (TESObjectCELL* pCell : kCells)
+        delete pCell;
+#else
     if (!((UInt8)(iFormFlags >> 14) & 1))
     {
         void* it = pCellMap->GetFirstPos();
@@ -1120,6 +1220,7 @@ void TESWorldSpace::ClearCellMap()
         }
     }
     pCellMap->RemoveAll();
+#endif
 }
 
 // Name src: OR PDB.
@@ -1173,6 +1274,15 @@ void TESWorldSpace::InitItem()
         }
         SetInitialized(1);
     }
+#ifdef VIBLIVION
+    std::vector<TESObjectCELL*> kCells;
+    {
+        ScopedCellMapLock kCellMapLock;
+        AppendCellMapValues(this->pCellMap, kCells);
+    }
+    for (TESObjectCELL* pCell : kCells)
+        pCell->InitItem();
+#else
     void* it = pCellMap->GetFirstPos();
     while (it)
     {
@@ -1182,6 +1292,7 @@ void TESWorldSpace::InitItem()
         if (pCell)
             pCell->InitItem();
     }
+#endif
     if (pPersistentCell)
         this->pPersistentCell->InitItem();
     if (!pCellFileOffsets)
@@ -1344,6 +1455,9 @@ bool TESWorldSpace::AddCell(TESObjectCELL* apCell)
     }
     else
     {
+#ifdef VIBLIVION
+        ScopedCellMapLock kCellMapLock;
+#endif
         int key = GetKeyForCellCoord(apCell->GetDataX(), apCell->GetDataY());
         TESObjectCELL* ignore;
         if (pCellMap->GetAt(key, ignore))
@@ -1366,6 +1480,9 @@ void TESWorldSpace::ReleaseCell(TESObjectCELL* apCell)
 {
     if (apCell && !apCell->GetInterior())
     {
+#ifdef VIBLIVION
+        ScopedCellMapLock kCellMapLock;
+#endif
         int key = GetKeyForCellCoord(apCell->GetDataX(), apCell->GetDataY());
         TESObjectCELL* pmappedcell;
         if (pCellMap->GetAt(key, pmappedcell) && apCell == pmappedcell)
@@ -1637,6 +1754,9 @@ TESObjectCELL* TESWorldSpace::GetCellFromCellCoord(SInt32 aiX, SInt32 aiY)
         return 0;
     }
     TESObjectCELL* pCell = 0;
+#ifdef VIBLIVION
+    ScopedCellMapLock kCellMapLock;
+#endif
     if (pCellMap->GetAt(GetKeyForCellCoord(aiX, aiY), pCell))
         return pCell;
     return 0;
@@ -1779,6 +1899,9 @@ TESObjectCELL* TESWorldSpace::GetCellByEditorID(const char* apEditorID)
     TESObjectCELL* pFoundCell = 0;
     if (apEditorID)
     {
+#ifdef VIBLIVION
+        ScopedCellMapLock kCellMapLock;
+#endif
         void* it = pCellMap->GetFirstPos();
         while (it && !pFoundCell)
         {
@@ -2190,6 +2313,15 @@ void TESWorldSpace::ResetWorld()
     tes->ClearCellsForWorld(this);
     pSaveLoadGame->PurgeSavedDataForWorld(this);
     NiTPointerMap<TESObjectCELL*, bool> resetcells(0x25);
+#ifdef VIBLIVION
+    std::vector<TESObjectCELL*> kCells;
+    {
+        ScopedCellMapLock kCellMapLock;
+        AppendCellMapValues(this->pCellMap, kCells);
+    }
+    for (TESObjectCELL* pcell : kCells)
+        pcell->ResetCell(&resetcells);
+#else
     void* it = pCellMap->GetFirstPos();
     while (it)
     {
@@ -2198,6 +2330,7 @@ void TESWorldSpace::ResetWorld()
         if (pcell)
             pcell->ResetCell(&resetcells);
     }
+#endif
     if (pPersistentCell)
         this->pPersistentCell->ResetCell(&resetcells);
     pDataHandler->SetMasterFileLargeBuffer(0xFFFFFFFF);
@@ -2217,6 +2350,18 @@ bool TESWorldSpace::RunOblivionPurge()
     bool bretval = false;
     NiTPointerMap<TESObjectCELL*, bool> resetcells;
     TESObjectCELL* pcell;
+#ifdef VIBLIVION
+    std::vector<TESObjectCELL*> kCells;
+    {
+        ScopedCellMapLock kCellMapLock;
+        AppendCellMapValues(this->pCellMap, kCells);
+    }
+    for (TESObjectCELL* pcell : kCells)
+    {
+        if (pcell->RunOblivionPurge(&resetcells))
+            bretval = true;
+    }
+#else
     void* it = pCellMap->GetFirstPos();
     while (it)
     {
@@ -2226,6 +2371,7 @@ bool TESWorldSpace::RunOblivionPurge()
         if (pcell && pcell->RunOblivionPurge(&resetcells))
             bretval = true;
     }
+#endif
     if (pPersistentCell && pPersistentCell->RunOblivionPurge(&resetcells))
         bretval = true;
     resetcells.RemoveAll();
@@ -2339,6 +2485,9 @@ void TESWorldSpace::LoadDistant3DForCell(SInt32 aiX, SInt32 aiY, NiTPointerMap<T
 // FUNCTION PC1.2.1 0x004F1630 XB1.2.1 0x82233148 PC1.2 0x004F1690 PC1.1 0x004E7000 PC1.0 0x004E7400 XB1.0 ?.
 TESObjectCELL* TESWorldSpace::LoadCell(SInt32 aiX, SInt32 aiY)
 {
+#ifdef VIBLIVION
+    std::lock_guard<std::mutex> kLoadCellLock(s_kLoadCellMutex);
+#endif
     bool bsuccess = true;
     TESObjectCELL* pretcell = GetCellFromCellCoord(aiX, aiY);
     pLastLoadedWorld = this;

@@ -679,8 +679,8 @@ void TESTerrainLODManager::UpdateGrassForCell(TESObjectCELL* apCell, NiNode* apG
                         NiPoint3 kOut;
                         kOut = pland->GetVertexLocation(igrassEvalSquared, vertIndex, 0, 0);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
-                        // 1.2 change: the corner angles are only taken beyond 512 units, and the grass is placed at
-                        // the vertex instead of the block corner.
+                        // 1.2 change: the corner angles are only taken beyond 512 units; the grass is still placed at
+                        // the block corner (vertex - 256), stored in blockstart.
                         float fE = igrassEvalUnits;
                         float fX1 = fE + kOut.x - apCameraPosition.x;
                         float fY1 = fE + kOut.y - apCameraPosition.y;
@@ -811,7 +811,13 @@ void TESTerrainLODManager::UpdateGrassForCell(TESObjectCELL* apCell, NiNode* apG
                                 imaxSlope = pgrass->GetMaxSlopeDegrees();
                                 iminSlope = pgrass->GetMinSlopeDegrees();
                             }
-                            TESTerrainLODManager::CreateGrass(iCellX, iCellY, igrassEvalSquared, pland, l, kOut, apGrassNode, apCameraPosition, &pparam[k]->kGrassParam,
+                            TESTerrainLODManager::CreateGrass(iCellX, iCellY, igrassEvalSquared, pland, l,
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+                                kOut,
+#else
+                                blockstart,
+#endif
+                                apGrassNode, apCameraPosition, &pparam[k]->kGrassParam,
                                 pparam[k]->pfDensity, fFadeRange, fMaxRange, uiWaterDistance, iwaterState, fCellWaterHeight,
                                 iminSlope, imaxSlope);
                         }

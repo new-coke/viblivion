@@ -3322,6 +3322,27 @@ void HighProcess::ProcessAim(Actor* apActor)
 // GLOBAL PC1.2.1 0x00B36B28 XB1.2.1 0x82A71AF4 PC1.2 0x00B36B28 PC1.1 0x00AF5A7C PC1.0 0x00ADD0B0 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> iAIDistanceRadiusMinLocation;
 
+#ifdef VIBLIVION
+// The buy entry's extra list, if it still belongs to the seller: the stack it came from can be sold, eaten or merged
+// while the buyer walks over, and a freed list crashed the script action flag.
+static ExtraDataList* Tes4LiveBuyExtra(ObjectstoAquire* apEntry)
+{
+    ExtraDataList* pExtra = apEntry->pExtra;
+    TESObjectREFR* pRef = apEntry->pRef;
+    if (!pExtra || !pRef)
+        return 0;
+    if (pExtra == pRef->GetExtra())
+        return pExtra;
+    InventoryChanges* pInventory = pRef->GetExtra()->GetContainerChanges();
+    ItemChange* pItem = pInventory ? pInventory->GetObjectInList(apEntry->pObject, true, 0) : 0;
+    for (BSSimpleList<ExtraDataList*>* p = pItem ? pItem->pExtraObjectList : 0; p; p = p->m_pkNext)
+        if (p->m_item == pExtra)
+            return pExtra;
+    fprintf(stderr, "AI: buy target's extra list is gone (%08x), action flag skipped\n", pRef->GetFormID());
+    return 0;
+}
+#endif
+
 // Steal procedure.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0062EC10 XB1.2.1 0x823CA058 PC1.2 0x0062EA70 PC1.1 0x00618F30 PC1.0 0x00619060 XB1.0 ?.
@@ -3371,13 +3392,21 @@ void HighProcess::ProcessBuyObject(Actor* apActor)
                     pact = g_processManager.GetActorRefInHigh(npc);
                 ExtraDataList* pExtraList = ((ObjectstoAquire*)pAquireObject)->pRef->GetExtra();
                 pExtraList->SetOwnership(apActor->GetObjectReference());
+#ifdef VIBLIVION
+                Script::SetActionFlag(pact, Tes4LiveBuyExtra((ObjectstoAquire*)pAquireObject), 0x4000);
+#else
                 Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000);
+#endif
                 ((ObjectstoAquire*)pAquireObject)->pRef->Activate(apActor, 0, ((ObjectstoAquire*)pAquireObject)->pObject, 1);
             }
             else
             {
                 pact = (Actor*)pTarget;
+#ifdef VIBLIVION
+                Script::SetActionFlag(pact, Tes4LiveBuyExtra((ObjectstoAquire*)pAquireObject), 0x4000);
+#else
                 Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000);
+#endif
                 pact->RemoveItem(((ObjectstoAquire*)pAquireObject)->pObject, 0, 1, 0, 0, apActor, 0, 0, 1, 0);
             }
             if (pact && pact != apActor)
@@ -4781,7 +4810,7 @@ void HighProcess::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, MobileObject* 
     }
 }
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 extern SettingT<INISettingCollection> iJoystickMoveFrontBack;
 extern SettingT<INISettingCollection> iJoystickMoveLeftRight;
 extern SettingT<INISettingCollection> fJoystickMoveFBMult;
@@ -4912,7 +4941,7 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
         apRef->SetPosition(newPos);
         return;
     }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
         SteerPlayerByStick(anim, velocity);
 #endif

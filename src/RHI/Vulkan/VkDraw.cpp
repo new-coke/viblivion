@@ -253,11 +253,175 @@ void VulkanDevice::ReleaseUboSet(VkBuffer hBuffer)
         m_hBoundUboBuffer = VK_NULL_HANDLE;
 }
 
+void VulkanDevice::DestroyGammaPass()
+{
+    if (m_hGammaPipeline)
+        vkDestroyPipeline(m_hDevice, m_hGammaPipeline, 0);
+    m_hGammaPipeline = VK_NULL_HANDLE;
+    m_eGammaPipeFormat = VK_FORMAT_UNDEFINED;
+    if (m_hGammaPipeLayout)
+        vkDestroyPipelineLayout(m_hDevice, m_hGammaPipeLayout, 0);
+    m_hGammaPipeLayout = VK_NULL_HANDLE;
+    if (m_hGammaSetLayout)
+        vkDestroyDescriptorSetLayout(m_hDevice, m_hGammaSetLayout, 0);
+    m_hGammaSetLayout = VK_NULL_HANDLE;
+    if (m_hGammaVS)
+        vkDestroyShaderModule(m_hDevice, m_hGammaVS, 0);
+    m_hGammaVS = VK_NULL_HANDLE;
+    if (m_hGammaPS)
+        vkDestroyShaderModule(m_hDevice, m_hGammaPS, 0);
+    m_hGammaPS = VK_NULL_HANDLE;
+    if (m_hGammaSamplerLinear)
+        vkDestroySampler(m_hDevice, m_hGammaSamplerLinear, 0);
+    m_hGammaSamplerLinear = VK_NULL_HANDLE;
+    if (m_hGammaSamplerNearest)
+        vkDestroySampler(m_hDevice, m_hGammaSamplerNearest, 0);
+    m_hGammaSamplerNearest = VK_NULL_HANDLE;
+}
+
+bool VulkanDevice::EnsureGammaPass()
+{
+    if (m_hGammaPipeline && m_eGammaPipeFormat == m_eSwapFormat)
+        return true;
+    VkFormatProperties kSwapProps = {};
+    vkGetPhysicalDeviceFormatProperties(m_hPhysical, m_eSwapFormat, &kSwapProps);
+    if (!(kSwapProps.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+        return false;
+    if (m_hGammaPipeline)
+    {
+        vkDestroyPipeline(m_hDevice, m_hGammaPipeline, 0);
+        m_hGammaPipeline = VK_NULL_HANDLE;
+    }
+    if (!m_hGammaSetLayout)
+    {
+        VkDescriptorSetLayoutBinding akBind[2] = {
+            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
+            {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
+        };
+        VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+        kSet.bindingCount = 2;
+        kSet.pBindings = akBind;
+        if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hGammaSetLayout) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hGammaPipeLayout)
+    {
+        VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        kLayout.setLayoutCount = 1;
+        kLayout.pSetLayouts = &m_hGammaSetLayout;
+        if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hGammaPipeLayout) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hGammaSamplerLinear)
+    {
+        VkSamplerCreateInfo kSamp = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        kSamp.magFilter = kSamp.minFilter = VK_FILTER_LINEAR;
+        kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(m_hDevice, &kSamp, 0, &m_hGammaSamplerLinear) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hGammaSamplerNearest)
+    {
+        VkSamplerCreateInfo kSamp = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        kSamp.magFilter = kSamp.minFilter = VK_FILTER_NEAREST;
+        kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(m_hDevice, &kSamp, 0, &m_hGammaSamplerNearest) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hGammaVS)
+    {
+        static const char kVsGlsl[] =
+            "#version 450\n"
+            "layout(location = 0) out vec2 vUV;\n"
+            "void main() {\n"
+            "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
+            "    gl_Position = vec4(p, 0.0, 1.0);\n"
+            "    vUV = p * 0.5 + 0.5;\n"
+            "}\n";
+        ShaderModule kMod;
+        if (!CompileModule(kVsGlsl, false, "gamma_vs", kMod, false))
+            return false;
+        m_hGammaVS = kMod.module;
+    }
+    if (!m_hGammaPS)
+    {
+        static const char kPsGlsl[] =
+            "#version 450\n"
+            "layout(set = 0, binding = 0) uniform sampler2D uTex;\n"
+            "layout(set = 0, binding = 1, std140) uniform GammaLut { vec4 lut[256]; } g;\n"
+            "layout(location = 0) in vec2 vUV;\n"
+            "layout(location = 0) out vec4 outColor;\n"
+            "void main() {\n"
+            "    vec3 c = clamp(texture(uTex, vUV).rgb, 0.0, 1.0) * 255.0;\n"
+            "    ivec3 i0 = clamp(ivec3(floor(c)), 0, 255);\n"
+            "    ivec3 i1 = min(i0 + 1, ivec3(255));\n"
+            "    vec3 f = c - vec3(i0);\n"
+            "    vec3 r0 = vec3(g.lut[i0.r].r, g.lut[i0.g].g, g.lut[i0.b].b);\n"
+            "    vec3 r1 = vec3(g.lut[i1.r].r, g.lut[i1.g].g, g.lut[i1.b].b);\n"
+            "    outColor = vec4(mix(r0, r1, f), 1.0);\n"
+            "}\n";
+        ShaderModule kMod;
+        if (!CompileModule(kPsGlsl, true, "gamma_ps", kMod, false))
+            return false;
+        m_hGammaPS = kMod.module;
+    }
+    VkPipelineShaderStageCreateInfo akStages[2] = {
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, m_hGammaVS, "main"},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_FRAGMENT_BIT, m_hGammaPS, "main"},
+    };
+    VkPipelineVertexInputStateCreateInfo kVi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo kIa = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    kIa.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo kVp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    kVp.viewportCount = kVp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo kRs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    kRs.polygonMode = VK_POLYGON_MODE_FILL;
+    kRs.cullMode = VK_CULL_MODE_NONE;
+    kRs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    kRs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo kMs = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    kMs.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo kDs = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    VkPipelineColorBlendAttachmentState kAtt = {};
+    kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo kCb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    kCb.attachmentCount = 1;
+    kCb.pAttachments = &kAtt;
+    static const VkDynamicState akDyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo kDyn = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    kDyn.dynamicStateCount = 2;
+    kDyn.pDynamicStates = akDyn;
+    VkPipelineRenderingCreateInfo kRend = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    kRend.colorAttachmentCount = 1;
+    kRend.pColorAttachmentFormats = &m_eSwapFormat;
+    VkGraphicsPipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    kInfo.pNext = &kRend;
+    kInfo.stageCount = 2;
+    kInfo.pStages = akStages;
+    kInfo.pVertexInputState = &kVi;
+    kInfo.pInputAssemblyState = &kIa;
+    kInfo.pViewportState = &kVp;
+    kInfo.pRasterizationState = &kRs;
+    kInfo.pMultisampleState = &kMs;
+    kInfo.pDepthStencilState = &kDs;
+    kInfo.pColorBlendState = &kCb;
+    kInfo.pDynamicState = &kDyn;
+    kInfo.layout = m_hGammaPipeLayout;
+    if (vkCreateGraphicsPipelines(m_hDevice, m_hPipelineCache, 1, &kInfo, 0, &m_hGammaPipeline) != VK_SUCCESS)
+        return false;
+    m_eGammaPipeFormat = m_eSwapFormat;
+    return true;
+}
+
 void VulkanDevice::DestroyDrawResources()
 {
     StopPrewarm();
     SaveManifest();
     StopPipelineWorker();
+    DestroyGammaPass();
+    if (m_kResolve.sampledView)
+        vkDestroyImageView(m_hDevice, m_kResolve.sampledView, 0);
     if (m_kResolve.image)
         vmaDestroyImage(m_hAllocator, m_kResolve.image, m_kResolve.alloc);
     m_kResolve = GpuImage();
@@ -909,8 +1073,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     ds.depthTest = bDepth;
     ds.depthWrite = bDepth && m_adwRS[D3DRS_ZWRITEENABLE];
     ds.depthOp = CompareOp(m_adwRS[D3DRS_ZFUNC]);
-    ds.stencilTest = m_adwRS[D3DRS_STENCILENABLE] &&
-                     (k.dsFormat == VK_FORMAT_D24_UNORM_S8_UINT || k.dsFormat == VK_FORMAT_D32_SFLOAT_S8_UINT);
+    ds.stencilTest = m_adwRS[D3DRS_STENCILENABLE] && HasStencilFormat(k.dsFormat);
     ds.front[0] = StencilOp(m_adwRS[D3DRS_STENCILFAIL]);
     ds.front[1] = StencilOp(m_adwRS[D3DRS_STENCILPASS]);
     ds.front[2] = StencilOp(m_adwRS[D3DRS_STENCILZFAIL]);
@@ -923,7 +1086,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     ds.stencilMasks[0] = m_adwRS[D3DRS_STENCILMASK] & 0xFF;
     ds.stencilMasks[1] = m_adwRS[D3DRS_STENCILWRITEMASK] & 0xFF;
     ds.stencilMasks[2] = m_adwRS[D3DRS_STENCILREF] & 0xFF;
-    float fBiasScale = k.dsFormat == VK_FORMAT_D16_UNORM ? 65535.0f : 16777215.0f;
+    float fBiasScale = DepthBiasScale(k.dsFormat);
     ds.bias[0] = AsFloat(m_adwRS[D3DRS_DEPTHBIAS]) * fBiasScale;
     ds.bias[1] = AsFloat(m_adwRS[D3DRS_SLOPESCALEDEPTHBIAS]);
     ds.biasEnable = ds.bias[0] != 0.0f || ds.bias[1] != 0.0f;  // zero bias with bias enabled costs on some GPUs

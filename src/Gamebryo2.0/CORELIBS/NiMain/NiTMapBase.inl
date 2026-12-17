@@ -202,12 +202,40 @@ bool NiTMapBase<Allocator, Key, Value>::RemoveAt(Key key)
     return false;
 }
 
+#ifdef VIBLIVION
+template <bool Wide>
+struct NiTMapHashWord
+{
+    template <class K>
+    static inline UInt32 Mod(K key, UInt32 uiHashSize)
+    {
+        return (UInt32)key % uiHashSize;
+    }
+};
+template <>
+struct NiTMapHashWord<true>
+{
+    template <class K>
+    static inline UInt32 Mod(K key, UInt32 uiHashSize)
+    {
+        return (UInt32)((uintptr_t)key % uiHashSize);
+    }
+};
+#endif
+
 // Name & args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (unsigned int -> UInt32).
 // FUNCTION PC1.2.1 F0x006A9060 XB1.2.1 ? PC1.2 F0x008BCB00 PC1.1 F0x0084CC20 PC1.0 F0x00552C70 XB1.0 ?.
 template <class Allocator, class Key, class Value> inline
 UInt32 NiTMapBase<Allocator, Key, Value>::KeyToHashIndex(Key key) const
 {
+#ifdef VIBLIVION
+    // Retail 1.2.0416 (0x006A9060) divides 32-bit keys unsigned (xor edx, edx; div dword ptr [ecx+4]).
+    // Casting signed 32-bit int or enum keys through 64-bit uintptr_t sign-extends negative keys
+    // (such as negative exterior cell grid coordinates), changing bucket placement and iteration order.
+    return NiTMapHashWord<(sizeof(Key) > sizeof(UInt32))>::Mod(key, m_uiHashSize);
+#else
     return (uintptr_t)key % m_uiHashSize;
+#endif
 }
 
 // Name & args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).

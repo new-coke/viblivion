@@ -3,6 +3,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "TESShared/TESScriptCompiler.h"
 #include "OblivionVersion.h"
+#include "Repro.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
@@ -29,7 +30,7 @@
 #include "Types.h"
 #include "TESShared/TESConditionItem.h"
 #include "TESShared/Expression.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #ifdef XENON
@@ -58,12 +59,12 @@ inline ScriptRunner::ScriptRunner()
     m_global = 0;
     m_scriptRunning = 0;
     m_bScriptErrorFound = false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     m_iDataDelta = 0;
 #endif
 }
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 ScriptRunner* ScriptRunner::s_pActive;
 #endif
 
@@ -94,7 +95,7 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
         return this->m_bStopObjectScriptExecution;
     }
     this->m_scriptRunning = apScript;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     ScriptRunner* pPrevActive = s_pActive;
     s_pActive = this;
     m_iDataDelta = 0;
@@ -136,6 +137,8 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
         SInt32 iLineSize = 0;
         if (!GetNextLine(apScript, eNextExp, uiDataOffset, iLineSize, &pRefObject, iSkipLines != 0))
         {
+            if (abIsPartialScript)
+                Repro::OnCommandFailure(apScript);
             apScript->GetHeader()->dataSize = 0;
             break;
         }
@@ -149,17 +152,19 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
                 pRefObject = apOwnerObject;
             if (!EvaluateLine(apScript, eNextExp, pRefObject, iLineSize, uiDataOffset, iSkipLines, iCurrentLine, 0, 0))
             {
+                if (abIsPartialScript)
+                    Repro::OnCommandFailure(apScript);
                 bbadscript = true;
                 break;
             }
         }
         uiDataOffset += iLineSize;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         uiDataOffset += m_iDataDelta;
         m_iDataDelta = 0;
 #endif
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     s_pActive = pPrevActive;
 #endif
     if (!abIsPartialScript && !bbadscript)
@@ -404,7 +409,7 @@ bool ScriptRunner::EvaluateLine(Script* apScript, SCRIPT_OUTPUT aeExp, TESObject
         SInt16 sSize = *(SInt16*)(pCompiledData + uiCurrentOffset);
         uiCurrentOffset += 2;
         CExpression ce;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         // OBSE commands on the right of the set read the target variable (string and array IDs)
         OBSEHooks::SetTarget kObseTarget(eBlockType == 'G' ? (pRefObj ? (TESForm*)pRefObj->pForm : 0) : 0,
             pScriptLocals, (SInt16)sVariableID, pRefObj ? 0 : apScript);

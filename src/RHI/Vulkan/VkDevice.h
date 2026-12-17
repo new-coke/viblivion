@@ -33,6 +33,7 @@ namespace vk
 extern std::atomic<const char*> g_pWorkerStage;
 extern std::atomic<int64_t> g_aStatGpuUs;   // GPU time of profiled frames (rhi::TakeFrameStats)
 extern std::atomic<uint32_t> g_aStatGpuFrames;
+extern std::atomic<uint32_t> g_aStatPasses;
 
 class VulkanInstance;
 class VulkanDevice;
@@ -423,6 +424,17 @@ struct PipelineRecord
     PipelineKey key;  // vs and ps zeroed
 };
 
+inline bool HasStencilFormat(VkFormat e)
+{
+    return e == VK_FORMAT_D24_UNORM_S8_UINT || e == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+           e == VK_FORMAT_D16_UNORM_S8_UINT;
+}
+
+inline float DepthBiasScale(VkFormat e)
+{
+    return (e == VK_FORMAT_D16_UNORM || e == VK_FORMAT_D16_UNORM_S8_UINT) ? 65535.0f : 16777215.0f;
+}
+
 // The calling thread, cheaply (every API call compares it): a register read on the Switch, pthread_self elsewhere.
 inline uintptr_t ThreadKey()
 {
@@ -501,7 +513,7 @@ public:
     HRESULT Present(const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride,
                     const RGNDATA* pDirtyRegion) override;
     HRESULT GetBackBuffer(UINT iSwapChain, UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, Surface** ppBackBuffer) override;
-    void SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP*) override {}
+    void SetGammaRamp(UINT iSwapChain, DWORD Flags, const D3DGAMMARAMP* pRamp) override;
 
     HRESULT CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool,
                           Texture** ppTexture, HANDLE* pSharedHandle) override;
@@ -635,6 +647,7 @@ public:
     HRESULT W_DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT MinVertexIndex, UINT NumVertices,
                                    UINT PrimitiveCount, const void* pIndexData, D3DFORMAT IndexDataFormat,
                                    const void* pVertexStreamZeroData, UINT VertexStreamZeroStride);
+    HRESULT StretchDepth(VkSurfaceObj* s, VkSurfaceObj* d, const RECT& sr, const RECT& dr);
     HRESULT W_StretchRect(Surface* pSourceSurface, const RECT* pSourceRect, Surface* pDestSurface,
                         const RECT* pDestRect, D3DTEXTUREFILTERTYPE Filter);
     HRESULT W_ColorFill(Surface* pSurface, const RECT* pRect, D3DCOLOR color);
@@ -834,6 +847,7 @@ public:
     } m_kPortability;
     bool m_bSamplerAnisotropy = false, m_bFillModeNonSolid = false, m_bIndependentBlend = false;  // features enabled
     bool m_bMemoryPriority = false, m_bPageable = false;
+    bool m_bDepthTransferDst = true;  // depth surfaces take copies (StretchRect): all drivers but NVK
     // Memory accounting (bytes), logged with LogMemory.
     std::atomic<int64_t> m_aTexCpuBytes{0}, m_aShadowBytes{0}, m_aCsChunkBytes{0};
     std::atomic<int64_t> m_aMemObjects{0}, m_aMemAllocated{0}, m_aMemFreed{0};  // VkDeviceMemory via VMA
@@ -900,11 +914,24 @@ public:
     VkSurfaceKHR m_hSurface = VK_NULL_HANDLE;
     VkSwapchainKHR m_hSwapchain = VK_NULL_HANDLE;
     std::vector<VkImage> m_kSwapImages;
+    std::vector<VkImageView> m_kSwapViews;
     std::vector<VkSemaphore> m_kPresentSems;
     VkExtent2D m_kSwapExtent = {0, 0};
     VkFormat m_eSwapFormat = VK_FORMAT_B8G8R8A8_UNORM;
     bool m_bSwapchainDirty = true;
     uint32_t m_uiVSyncSerial = 0;   // rhi::GetVSync serial the swapchain was made for
+    D3DGAMMARAMP m_kGammaRamp = {};
+    bool m_bGammaIdentity = true;
+    float m_afGammaLut[256][4] = {};
+    VkDescriptorSetLayout m_hGammaSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hGammaPipeLayout = VK_NULL_HANDLE;
+    VkPipeline m_hGammaPipeline = VK_NULL_HANDLE;
+    VkFormat m_eGammaPipeFormat = VK_FORMAT_UNDEFINED;
+    VkShaderModule m_hGammaVS = VK_NULL_HANDLE, m_hGammaPS = VK_NULL_HANDLE;
+    VkSampler m_hGammaSamplerLinear = VK_NULL_HANDLE, m_hGammaSamplerNearest = VK_NULL_HANDLE;
+    void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
+    bool EnsureGammaPass();
+    void DestroyGammaPass();
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);

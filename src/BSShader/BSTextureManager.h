@@ -123,9 +123,9 @@ public:
     // Name src: OR PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x007C2710 XB1.2.1 ? PC1.2 0x007D1110 PC1.1 0x0086D690 PC1.0 0x0086D480 XB1.0 ?.
     void SetFrustumShadowTextureCount(NiRenderer* apRenderer, UInt32 auiMaxShadows);
-#ifdef TES4_PTR64
-    // Frees the spare pooled targets of one size (a size the settings no longer ask for: scene scale, shadow maps).
-    void FreeUnusedSized(UInt32 auiWidth, UInt32 auiHeight);
+#ifdef VIBLIVION
+    // Frees the spare pooled targets of one size (optionally filtered by D3D format when auiFormat != 0).
+    void FreeUnusedSized(UInt32 auiWidth, UInt32 auiHeight, UInt32 auiFormat = 0);
 #endif
     // Name src: OR PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x007C1F50 XB1.2.1 0x826E0228 PC1.2 0x007D0950 PC1.1 0x0086CEB0 PC1.0 0x0086CCA0 XB1.0 ?.

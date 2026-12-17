@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScriptFunctions.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #ifdef XENON
@@ -8,6 +8,7 @@
 #endif
 #include "BSShader/GethitShader.h"
 #include "Oblivion/Interface/Interface.h"
+#include "Repro.h"
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"
@@ -542,7 +543,8 @@ bool Script::CenterOnCellFunction(SCRIPT_FUNCTION_ARGS)
         pConsole->ToggleVisible();
         InterfaceManager::Instance(false, true)->PopFromEnterStack(3, 0);
     }
-    pPlayer->CenterOnCell(cellName, 0);
+    if (!pPlayer->CenterOnCell(cellName, 0))
+        Repro::OnCommandFailure(apScript);
     return true;
 }
 
@@ -654,7 +656,10 @@ bool Script::SaveGame(SCRIPT_FUNCTION_ARGS)
     if (pSaveLoadGame->SaveGame(0, szFilename, iflag != 0))
         Interface::PrintLine("Game Saved");
     else
+    {
         Interface::PrintLine("You cannot save right now");
+        Repro::OnCommandFailure(apScript);
+    }
     return true;
 }
 
@@ -1001,7 +1006,10 @@ bool Script::LoadGame(SCRIPT_FUNCTION_ARGS)
     if (pSaveLoadGame->LoadGame(0, szFilename, btemp))
         Interface::PrintLine("Game Loaded");
     else
+    {
         Interface::PrintLine("File not found.");
+        Repro::OnCommandFailure(apScript);
+    }
     return true;
 }
 
@@ -1235,7 +1243,7 @@ bool Script::DropMeFunction(SCRIPT_FUNCTION_ARGS)
 {
     if (apRefObject && apContainer)
     {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
 #endif
         apContainer->RemoveItem(apRefObject->GetObjectReference(), 0, 1, 0, 1, 0, 0, 0, 1, 0);
@@ -1254,7 +1262,7 @@ bool Script::DropItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (apRefObject)
         OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
 #endif
@@ -2147,8 +2155,13 @@ bool Script::MoveToFunction(SCRIPT_FUNCTION_ARGS)
     {
         Script::MoveToFunctionBase(apRefObject, pTargRef, fX, fY, fZ);
         if (apRefObject == pPlayer)
+        {
+            Repro::OnPlayerMoved(apScript);
             return false;
+        }
     }
+    else
+        Repro::OnCommandFailure(apScript);
     return true;
 }
 
@@ -2870,7 +2883,7 @@ bool Script::ShowMap(SCRIPT_FUNCTION_ARGS)
     {
         if (!pmarker->GetMapMarkerData()->GetVisible())
             bmarker_added = true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if (bmarker_added)
             OBSEHooks::MapMarkerAdd(pmarker);
 #endif
@@ -7325,7 +7338,7 @@ bool Script::RemoveMeFunction(SCRIPT_FUNCTION_ARGS)
     {
         if (!apRefObject || !apContainer)
             return true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
 #endif
         Actor* pactor = dynamic_cast<Actor*>(apContainer);
@@ -9304,7 +9317,7 @@ bool Script::RemoveItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (apRefObject)
         OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
 #endif
@@ -9433,7 +9446,7 @@ bool Script::ModPCSkillFunction(SCRIPT_FUNCTION_ARGS)
     TESSkill* apSkill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, (ActorValue::Index)iActorValueIndex));
     if (!apSkill)
         return true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (iValue)
         OBSEHooks::ScriptedSkillUp(apSkill->GetIndex(), iValue);  // OBSE's OnScriptedSkillUp event
 #endif

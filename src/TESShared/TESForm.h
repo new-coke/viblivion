@@ -133,6 +133,15 @@ class TESForm : public BaseFormComponent
     static void* pFormBuffer;
 public:
     static NiTPointerMap<unsigned int, TESForm*> allForms;
+#ifdef VIBLIVION
+    static void LockAllForms();
+    static void UnlockAllForms();
+    struct ScopedAllFormsLock
+    {
+        ScopedAllFormsLock() { LockAllForms(); }
+        ~ScopedAllFormsLock() { UnlockAllForms(); }
+    };
+#endif
     // GLOBAL PC1.2.1 0x00B0614C XB1.2.1 ? PC1.2 0x00B0614C PC1.1 0x00AC7D24 PC1.0 0x00AB2724 XB1.0 ?. Name src: OR PDB
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     // 1.0/1.1: 16-bit counts (movzx/dec word on the size fields).
@@ -347,7 +356,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     UInt32 GetFormID() const { return iFormID; }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE: load-order index of the form's file; 0xFF for forms created in game.
     UInt8 GetModIndex() const { return (UInt8)(iFormID >> 24); }
     bool IsCloned() const { return GetModIndex() == 0xFF; }

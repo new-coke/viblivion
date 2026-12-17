@@ -506,7 +506,7 @@ bool Lighting30Shader::LoadVertexShaders()
         Lighting30Shader::spVertexShader[i] = BSShader::CompileVertexShaderHLSL(ptempFName, pshader[i].pMacros, pcProfile, pcacheFName
 , 0, 0);
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return true;   // retail falls off the end; callers ignore the result
 #endif
 }
@@ -1788,22 +1788,19 @@ UInt32 Lighting30Shader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInst
             pPass->m_pkRenderStateGroup = NiD3DRenderStateGroup::GetFreeRenderStateGroup();
         pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, false);
     }
-#if OBLIVION_VERSION < OBLIVION_1_2_0214
-    // 1.0/1.1 only apply the simple-shadow bias at shader levels 4 and 6.
-    else if ((BSShaderManager::eShaderLevel == 4 || BSShaderManager::eShaderLevel == 6)
-        && iPassType >= BSSM_3XLIGHTING_SIMPLESHADOW && iPassType <= BSSM_3XLIGHTING_SIMPLESHADOW_VcS)
-#else
+    // Vanilla 1.0/1.1 (levels 4/6) and 1.2 applied D3DRS_DEPTHBIAS = -0.0001f (~1,678 24-bit ULPs) to
+    // BSSM_3XLIGHTING_SIMPLESHADOW.._VcS, pulling occluded actor geometry through front surfaces (#31).
+    // Using -2 ULPs constant (-2.0f / 16777215.0f) plus -1.0f slope-scaled bias prevents clip-plane
+    // re-triangulation Z-fighting (D3DRS_CLIPPLANEENABLE = 63) including close-up grazing walls and D32F
+    // without reintroducing self-shadow pull-through; bSave = true restores 0.0f on pass exit.
     else if (iPassType >= BSSM_3XLIGHTING_SIMPLESHADOW && iPassType <= BSSM_3XLIGHTING_SIMPLESHADOW_VcS)
-#endif
     {
-        fBias = 0.0f;
         if (!pPass->m_pkRenderStateGroup)
             pPass->m_pkRenderStateGroup = NiD3DRenderStateGroup::GetFreeRenderStateGroup();
-        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, *(UInt32*)&fBias, false);
-        fBias = -0.0001f;
-        if (!pPass->m_pkRenderStateGroup)
-            pPass->m_pkRenderStateGroup = NiD3DRenderStateGroup::GetFreeRenderStateGroup();
-        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, false);
+        fBias = -1.0f;
+        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, *(UInt32*)&fBias, true);
+        fBias = -2.0f / 16777215.0f;
+        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, true);
     }
     else
     {

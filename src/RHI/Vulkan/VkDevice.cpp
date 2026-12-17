@@ -39,6 +39,13 @@ VulkanDevice::VulkanDevice(VulkanInstance* pInstance) : m_pInstance(pInstance)
     m_hPhysical = pInstance->m_hPhysical;
     m_kProps = pInstance->m_kProps;
     memset(&m_kParams, 0, sizeof(m_kParams));
+    for (uint32_t i = 0; i < 256; i++)
+    {
+        uint16_t v = (uint16_t)(i * 257);
+        m_kGammaRamp.red[i] = m_kGammaRamp.green[i] = m_kGammaRamp.blue[i] = v;
+        m_afGammaLut[i][0] = m_afGammaLut[i][1] = m_afGammaLut[i][2] = (float)i / 255.0f;
+        m_afGammaLut[i][3] = 1.0f;
+    }
 }
 
 ULONG VulkanDevice::Release()
@@ -396,10 +403,14 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         kExt.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     {
         // Set 0 holds 16 pixel + 4 vertex samplers (pushed where it can be); set 1 four dynamic uniform buffers.
+        // NVK keeps ZCull only for depth images that are never transfer destinations, so there depth isn't copied.
+        VkPhysicalDeviceDriverProperties kDriver = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
         VkPhysicalDevicePushDescriptorPropertiesKHR kPush = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
+        kPush.pNext = &kDriver;
         VkPhysicalDeviceProperties2 kP2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         kP2.pNext = &kPush;
         vkGetPhysicalDeviceProperties2(m_hPhysical, &kP2);
+        m_bDepthTransferDst = kDriver.driverID != VK_DRIVER_ID_MESA_NVK;
         const VkPhysicalDeviceLimits& l = kP2.properties.limits;
         if ((m_bPushDescriptors && kPush.maxPushDescriptors < 20) || l.maxBoundDescriptorSets < 2 ||
             l.maxDescriptorSetUniformBuffersDynamic < 4 || l.maxPerStageDescriptorSamplers < 16 ||
@@ -1618,6 +1629,10 @@ bool VulkanDevice::CreateBackBuffer(std::string& error)
 
 void VulkanDevice::DestroySwapchain()
 {
+    for (VkImageView v : m_kSwapViews)
+        if (v)
+            vkDestroyImageView(m_hDevice, v, 0);
+    m_kSwapViews.clear();
     for (VkSemaphore s : m_kPresentSems)
         vkDestroySemaphore(m_hDevice, s, 0);
     m_kPresentSems.clear();
@@ -1739,6 +1754,10 @@ bool VulkanDevice::CreateSwapchain()
     r = vkCreateSwapchainKHR(m_hDevice, &kInfo, 0, &m_hSwapchain);
     if (hOld)
     {
+        for (VkImageView v : m_kSwapViews)
+            if (v)
+                vkDestroyImageView(m_hDevice, v, 0);
+        m_kSwapViews.clear();
         for (VkSemaphore s : m_kPresentSems)
             vkDestroySemaphore(m_hDevice, s, 0);
         m_kPresentSems.clear();
@@ -1753,6 +1772,17 @@ bool VulkanDevice::CreateSwapchain()
     vkGetSwapchainImagesKHR(m_hDevice, m_hSwapchain, &uiCount, 0);
     m_kSwapImages.resize(uiCount);
     vkGetSwapchainImagesKHR(m_hDevice, m_hSwapchain, &uiCount, m_kSwapImages.data());
+    m_kSwapViews.resize(uiCount, VK_NULL_HANDLE);
+    for (uint32_t i = 0; i < uiCount; i++)
+    {
+        VkImageViewCreateInfo kView = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        kView.image = m_kSwapImages[i];
+        kView.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        kView.format = kFormat.format;
+        kView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (vkCreateImageView(m_hDevice, &kView, 0, &m_kSwapViews[i]) != VK_SUCCESS)
+            m_kSwapViews[i] = VK_NULL_HANDLE;
+    }
     m_kPresentSems.resize(uiCount);
     for (VkSemaphore& s : m_kPresentSems)
     {
@@ -1786,12 +1816,37 @@ void VulkanDevice::SwapBackBufferSamples()
 static void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld, VkImageLayout eNew)
 {
     VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    // Swapchain image: acquired (the submission waits for the semaphore at the transfer stage) -> blit -> present.
-    bool bToPresent = eNew == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-    b.srcAccessMask = eOld == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_2_TRANSFER_WRITE_BIT;   // or clear -> blit
-    b.dstStageMask = bToPresent ? VK_PIPELINE_STAGE_2_NONE : VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-    b.dstAccessMask = bToPresent ? 0 : VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    // Swapchain image: acquired (the submission waits for the semaphore at the transfer stage) -> blit/render -> present.
+    if (eOld == VK_IMAGE_LAYOUT_UNDEFINED)
+    {
+        b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        b.srcAccessMask = 0;
+    }
+    else if (eOld == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+    {
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    }
+    else
+    {
+        b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    }
+    if (eNew == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
+    {
+        b.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
+        b.dstAccessMask = 0;
+    }
+    else if (eNew == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+    {
+        b.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        b.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    }
+    else
+    {
+        b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        b.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    }
     b.oldLayout = eOld;
     b.newLayout = eNew;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -1801,6 +1856,41 @@ static void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld,
     d.imageMemoryBarrierCount = 1;
     d.pImageMemoryBarriers = &b;
     vkCmdPipelineBarrier2(hCmd, &d);
+}
+
+void VulkanDevice::SetGammaRamp(UINT iSwapChain, DWORD, const D3DGAMMARAMP* pRamp)
+{
+    if (iSwapChain || !pRamp)
+        return;
+    bool bId = true;
+    for (uint32_t i = 0; i < 256; i++)
+    {
+        uint16_t kId = (uint16_t)(i * 257);
+        if (pRamp->red[i] != kId || pRamp->green[i] != kId || pRamp->blue[i] != kId)
+        {
+            bId = false;
+            break;
+        }
+    }
+    EmitData(pRamp, sizeof(D3DGAMMARAMP), [this, bId](const void* p) {
+        W_SetGammaRamp((const D3DGAMMARAMP*)p, bId);
+    });
+}
+
+void VulkanDevice::W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity)
+{
+    m_bGammaIdentity = bIdentity;
+    m_kGammaRamp = *pRamp;
+    if (!bIdentity)
+    {
+        for (uint32_t i = 0; i < 256; i++)
+        {
+            m_afGammaLut[i][0] = (float)pRamp->red[i] / 65535.0f;
+            m_afGammaLut[i][1] = (float)pRamp->green[i] / 65535.0f;
+            m_afGammaLut[i][2] = (float)pRamp->blue[i] / 65535.0f;
+            m_afGammaLut[i][3] = 1.0f;
+        }
+    }
 }
 
 HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
@@ -1871,13 +1961,7 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     GpuImage& kBackMS = m_pBackBuffer->m_pStorage->img;
     kBackMS.lastUse = kBackMS.lastMainUse = m_uiSerial;
     GpuImage& kBack = kBackMS.samples > 1 ? *ResolveForRead(hCmd, kBackMS) : kBackMS;
-    Transition(hCmd, kBack, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkImage hSwap = m_kSwapImages[uiImage];
-    RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageBlit kBlit = {};
-    kBlit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    kBlit.srcOffsets[1] = {(int32_t)kBack.width, (int32_t)kBack.height, 1};
-    kBlit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     // Keep the back buffer's aspect: scale to fit and clear the bars.
     uint32_t uiDstW = m_kSwapExtent.width, uiDstH = m_kSwapExtent.height;
     if ((uint64_t)kBack.width * m_kSwapExtent.height > (uint64_t)kBack.height * m_kSwapExtent.width)
@@ -1885,22 +1969,102 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     else
         uiDstW = std::max(1u, (uint32_t)((uint64_t)m_kSwapExtent.height * kBack.width / kBack.height));
     int32_t iDstX = (int32_t)(m_kSwapExtent.width - uiDstW) / 2, iDstY = (int32_t)(m_kSwapExtent.height - uiDstH) / 2;
-    if (uiDstW != m_kSwapExtent.width || uiDstH != m_kSwapExtent.height)
-    {
-        VkClearColorValue kBlack = {};
-        VkImageSubresourceRange kRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdClearColorImage(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &kBlack, 1, &kRange);
-        RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    }
-    kBlit.dstOffsets[0] = {iDstX, iDstY, 0};
-    kBlit.dstOffsets[1] = {iDstX + (int32_t)uiDstW, iDstY + (int32_t)uiDstH, 1};
+    bool bBars = uiDstW != m_kSwapExtent.width || uiDstH != m_kSwapExtent.height;
     bool bSame = kBack.width == uiDstW && kBack.height == uiDstH;
     VkFormatProperties kBackProps;
     vkGetPhysicalDeviceFormatProperties(m_hPhysical, kBack.format, &kBackProps);
     bool bLinear = !bSame && (kBackProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
-    vkCmdBlitImage(hCmd, kBack.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                   1, &kBlit, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
-    RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    if (!m_bGammaIdentity && kBack.sampledView && uiImage < m_kSwapViews.size() && m_kSwapViews[uiImage] && EnsureGammaPass())
+    {
+        if (bBars)
+        {
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkClearColorValue kBlack = {};
+            VkImageSubresourceRange kRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            vkCmdClearColorImage(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &kBlack, 1, &kRange);
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
+        else
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        Transition(hCmd, kBack, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkBuffer hUboBuf = VK_NULL_HANDLE;
+        VkDeviceSize uiUboOff = 0;
+        uint8_t* pMapped = nullptr;
+        VkDeviceSize uiAlign = std::max<VkDeviceSize>(256, m_kProps.limits.minUniformBufferOffsetAlignment);
+        if (RingAlloc(sizeof(m_afGammaLut), uiAlign, hUboBuf, uiUboOff, pMapped))
+        {
+            memcpy(pMapped, m_afGammaLut, sizeof(m_afGammaLut));
+            VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            kAtt.imageView = m_kSwapViews[uiImage];
+            kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            kAtt.loadOp = bBars ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+            kPass.renderArea = {{0, 0}, m_kSwapExtent};
+            kPass.layerCount = 1;
+            kPass.colorAttachmentCount = 1;
+            kPass.pColorAttachments = &kAtt;
+            vkCmdBeginRendering(hCmd, &kPass);
+            vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hGammaPipeline);
+            VkViewport vp = {(float)iDstX, (float)iDstY, (float)uiDstW, (float)uiDstH, 0.0f, 1.0f};
+            VkRect2D sc = {{iDstX, iDstY}, {uiDstW, uiDstH}};
+            vkCmdSetViewport(hCmd, 0, 1, &vp);
+            vkCmdSetScissor(hCmd, 0, 1, &sc);
+            VkDescriptorImageInfo kImgInfo = {bLinear ? m_hGammaSamplerLinear : m_hGammaSamplerNearest, kBack.sampledView,
+                                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkDescriptorBufferInfo kBufInfo = {hUboBuf, uiUboOff, sizeof(m_afGammaLut)};
+            VkWriteDescriptorSet akWrites[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            akWrites[0].dstBinding = 0;
+            akWrites[0].descriptorCount = 1;
+            akWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            akWrites[0].pImageInfo = &kImgInfo;
+            akWrites[1].dstBinding = 1;
+            akWrites[1].descriptorCount = 1;
+            akWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            akWrites[1].pBufferInfo = &kBufInfo;
+            vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hGammaPipeLayout, 0, 2, akWrites);
+            vkCmdDraw(hCmd, 3, 1, 0, 0);
+            vkCmdEndRendering(hCmd);
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            m_hBoundPipeline = VK_NULL_HANDLE;
+            m_bDynValid = m_bPushValid = false;
+        }
+        else
+        {
+            Transition(hCmd, kBack, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkImageBlit kBlit = {};
+            kBlit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            kBlit.srcOffsets[1] = {(int32_t)kBack.width, (int32_t)kBack.height, 1};
+            kBlit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            kBlit.dstOffsets[0] = {iDstX, iDstY, 0};
+            kBlit.dstOffsets[1] = {iDstX + (int32_t)uiDstW, iDstY + (int32_t)uiDstH, 1};
+            vkCmdBlitImage(hCmd, kBack.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           1, &kBlit, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
+    }
+    else
+    {
+        Transition(hCmd, kBack, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageBlit kBlit = {};
+        kBlit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        kBlit.srcOffsets[1] = {(int32_t)kBack.width, (int32_t)kBack.height, 1};
+        kBlit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        if (bBars)
+        {
+            VkClearColorValue kBlack = {};
+            VkImageSubresourceRange kRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            vkCmdClearColorImage(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &kBlack, 1, &kRange);
+            RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        }
+        kBlit.dstOffsets[0] = {iDstX, iDstY, 0};
+        kBlit.dstOffsets[1] = {iDstX + (int32_t)uiDstW, iDstY + (int32_t)uiDstH, 1};
+        vkCmdBlitImage(hCmd, kBack.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       1, &kBlit, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+        RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    }
     if (m_bBackBufferSingle)
         SwapBackBufferSamples();  // the next frame's scene is multisampled again
     VkSemaphore hPresentSem = m_kPresentSems[uiImage];

@@ -43,7 +43,16 @@ void TESObjectANIO::InitItem()
         if (pIdleAnim)
         {
             AddCompileIndex(*(UInt32*)&this->pIdleAnim, GetFile(-1));
+#ifdef VIBLIVION
+            bool bFound = false;
+            {
+                TESForm::ScopedAllFormsLock kAllFormsLock;
+                bFound = TESForm::allForms.GetAt((UInt32)(uintptr_t)pIdleAnim, form);
+            }
+            if (bFound)
+#else
             if (TESForm::allForms.GetAt((UInt32)(uintptr_t)pIdleAnim, form))
+#endif
                 pIdleAnim = dynamic_cast<TESIdleForm*>(form);
             else
                 pIdleAnim = 0;

@@ -12,6 +12,9 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTStringMap.h"
 #include <intrin.h>
 #include <malloc.h>
+#ifdef VIBLIVION
+#include <mutex>
+#endif
 #include "TESShared/BSTCaseInsensitiveStringMap.h"
 #include "BSShared/BSTPersistentList.h"
 #include "SDK/BSMemory/MemoryHeap.h"
@@ -1087,10 +1090,28 @@ TESForm::~TESForm()
     }
 }
 
+#ifdef VIBLIVION
+// File-scope constexpr-initialized mutex avoids /Zc:threadSafeInit- races and pre-WinMain static init order hazards.
+static std::mutex s_kAllFormsMutex;
+
+void TESForm::LockAllForms()
+{
+    s_kAllFormsMutex.lock();
+}
+
+void TESForm::UnlockAllForms()
+{
+    s_kAllFormsMutex.unlock();
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0046B250 XB1.2.1 0x821926D8 PC1.2 0x0046B150 PC1.1 0x00465750 PC1.0 0x00465830 XB1.0 ?.
 TESForm* TESForm::GetFormByNumericID(UInt32 aiSearchID)
 {
+#ifdef VIBLIVION
+    ScopedAllFormsLock kAllFormsLock;
+#endif
     TESForm* pTempForm = 0;
     return TESForm::allForms.GetAt(aiSearchID, pTempForm) ? pTempForm : 0;
 }
@@ -1101,6 +1122,9 @@ void TESForm::RemoveFromDataStructures()
 {
     if (GetTemporary())
         return;
+#ifdef VIBLIVION
+    ScopedAllFormsLock kAllFormsLock;
+#endif
     TESForm::allForms.RemoveAt(GetFormID());
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     for (UInt32 iIndex = 0; iIndex < TESForm::alteredForms.m_usSize; iIndex++)
@@ -1412,6 +1436,9 @@ void TESForm::SetFormID(UInt32 aiID, bool abUpdateFile)
         return;
     if (!GetTemporary())
     {
+#ifdef VIBLIVION
+        ScopedAllFormsLock kAllFormsLock;
+#endif
         if (GetFormID())
             TESForm::allForms.RemoveAt(GetFormID());
         if (abUpdateFile && this->iFormID)
@@ -1573,6 +1600,20 @@ TESForm::TESForm()
     SetFormType(NO_FORM);
     iFormFlags = 8;
     iFormID = 0;
+#ifdef VIBLIVION
+    if (pDataHandler && !pDataHandler->GetSaveLoad())
+    {
+        TESFile* file = (TESFile*)pDataHandler->GetActiveFile();
+        if (file)
+            SetFile(file);
+        ScopedAllFormsLock kAllFormsLock;
+        UInt32 uiNextID = pDataHandler->GetNextIDUnlocked();
+        if (uiNextID <= 0x7FF)
+            uiNextID = 0x800;
+        this->iFormID = uiNextID;
+        TESForm::allForms.SetAt(this->iFormID, this);
+    }
+#else
     if (pDataHandler && !pDataHandler->GetSaveLoad())
     {
         this->iFormID = pDataHandler->GetNextID();
@@ -1584,6 +1625,7 @@ TESForm::TESForm()
     }
     if (GetFormID())
         TESForm::allForms.SetAt(GetFormID(), this);
+#endif
 }
 
 // Name & args src: OR PDB.
@@ -1839,7 +1881,7 @@ template class NiTMapBase<NiTPointerAllocator<unsigned int >, unsigned int, TESF
 // INIT PC1.2.1 0x009DBF80 XB1.2.1 ? PC1.2 0x009DBCA0 PC1.1 0x0099F980 PC1.0 0x0099BFA0 XB1.0 ?.
 // DEST PC1.2.1 0x00A18530 XB1.2.1 ? PC1.2 0x00A18250 PC1.1 0x009F0110 PC1.0 0x009DEAC0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B06164 XB1.2.1 0x82A6FB2C PC1.2 0x00B06164 PC1.1 0x00AEDE54 PC1.0 0x00AD7AB4 XB1.0 ?. Name src: OR PDB
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Port fix: the map copies its keys. Retail keys on the forms' editor-ID strings, which overrides and discarded
 // records free (retail survives the read-after-free because its heap never unmaps).
 BSTCaseInsensitiveStringMap<TESForm*> TESForm::allFormsByEditorID(0xFA1, true);

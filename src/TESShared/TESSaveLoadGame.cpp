@@ -280,7 +280,8 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/GlobalFunc.h"
-#ifdef TES4_OBSE
+#include "Repro.h"
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -1091,7 +1092,7 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
         WriteFile(pNewFile, &iformCount, 4);
 #endif
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (!GetSimulatedMode())
         OBSEHooks::SaveGame(pNewFile->pFileName);  // the .obse co-save
 #endif
@@ -1319,7 +1320,7 @@ void ChangesMap::RemoveAllChanges()
 // FUNCTION PC1.2.1 0x00465860 XB1.2.1 0x82175770 PC1.2 0x00465760 PC1.1 0x0045EA60 PC1.0 0x0045EA00 XB1.0 ?.
 bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLogStats)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::LoadGameScope kObseLoad;  // reports the result to OBSE on every return
 #endif
     DWORD iloadStartTime = GetTickCount();
@@ -1410,7 +1411,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
         m_pNewChanges = 0;
         return false;
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::PreLoadGame(pNewFile->pFileName);
 #endif
     pIOManager->eLoadingQueuedPriority = IO_TASK_PRIORITY_VERY_LOW;
@@ -1850,7 +1851,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     pDataHandler->UpdateAutoCalcNPCs();
     ResetVersions();
     m_cCurrentVersion = SAVE_GAME_VERSION;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::LoadGame(pNewFile->pFileName);
     kObseLoad.bLoaded = true;
 #endif
@@ -1870,6 +1871,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
 #else
     sprintf(pmessage, "LoadGame took %.2f seconds\n", (float)(GetTickCount() - iloadStartTime) / 1000.0);
 #endif
+    Repro::OnWorldReplaced();
     return true;
 }
 
@@ -2529,6 +2531,8 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
             strcat(psavesDirectory, sLocalSavePath.uValue.str);
             CreateDirectoryA(psavesDirectory, 0);
             SInt32 isavegameBackupCount = iSaveGameBackupCount.uValue.i;
+            if (Repro::IsRecoverySave(asFileName))
+                isavegameBackupCount = 0;
             if (isavegameBackupCount > 10)
                 isavegameBackupCount = 10;
             for (SInt32 iBackup = isavegameBackupCount - 1; iBackup >= 0; iBackup--)
@@ -2545,7 +2549,7 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
                 if (FileFinder::pFinder && FileFinder::pFinder->Exist(sbackupFileAndPath, 0, 0, 0xFFFFFFFF))
                 {
                     DeleteSaveGame(sbackupFileAndPath2);
-                #ifdef TES4_OBSE
+                #ifdef VIBLIVION_OBSE
     OBSEHooks::RenameGame(sbackupFileAndPath, sbackupFileAndPath2);
 #endif
     rename(sbackupFileAndPath, sbackupFileAndPath2);
@@ -3518,7 +3522,7 @@ void TESSaveLoadGame::DeleteSavegame(BSFile* apFile, const char* apName)
         BSFile* file = TESSaveLoadGame::PrepForLoadSave(apFile, apName, ACTION_DELETE);
         if (!file)
             file = apFile;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::DeleteGame(file->pFileName);
 #endif
         DeleteFileA(file->pFileName);
@@ -5000,6 +5004,8 @@ void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile, ACTION_TYPE aeAction)
 // FUNCTION PC1.2.1 0x0045A190 XB1.2.1 0x82189798 PC1.2 0x0045A180 PC1.1 0x00452530 PC1.0 0x00452680 XB1.0 ?.
 void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile)
 {
+    if (apFile && Repro::IsRecoverySave(apFile->pFileName))
+        return;
     char acName[0x104];
     if (m_pMostRecentSaveGame)
     {

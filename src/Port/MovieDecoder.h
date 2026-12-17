@@ -45,7 +45,7 @@ public:
     uint32_t AudioRate() const;     // 0 without sound
     uint32_t AudioChannels() const;
 
-    void Start();                   // starts the clock and sound; later calls do nothing
+    void Start();                   // waits for frame 0 (or EOF/quit), then starts the clock and sound; later calls do nothing
     bool FrameReady();              // a decoded frame is queued, or decoding has stopped
     bool FrameDue();                // FrameReady and the clock has reached the frame
     bool Advance();                 // makes the next queued frame current; false if none

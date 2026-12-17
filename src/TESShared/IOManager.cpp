@@ -61,7 +61,7 @@ void BSTaskManagerThread<T >::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -74,6 +74,13 @@ void BSTaskManagerThread<T >::ThreadUpdate()
                 WaitPauseSemaphore();
                 iterator.Reset();
             }
+#ifdef VIBLIVION
+            if (bStopRequested)
+            {
+                SignalPauseSemaphore();
+                return;
+            }
+#endif
             NiPointer<BSTask<T > > sptask;
             T iKey;
             if (pOwner->GetNext(iterator, iKey, sptask, !btaskRun))
@@ -318,6 +325,9 @@ bool TaskMap::GetNext(LockFreeMapIterator& arIterator, __int64& arKey, NiPointer
 TaskMapNode::HashListNode(__int64 aKey, const NiPointer<BSTask<__int64 > >& aspValue)
 {
     pNext.Clear();
+#ifdef VIBLIVION
+    pDeletedNext = 0;
+#endif
     Key = aKey;
     Data = aspValue;
 }
@@ -445,7 +455,11 @@ bool TaskMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<B
 void TaskMap::LockFreeMapInterface::DeleteNode(HashListNode* apNode)
 {
     apNode->Data = 0;
+#ifdef VIBLIVION
+    apNode->pDeletedNext = pDeleteHead;
+#else
     *(HashListNode**)&apNode->Data = pDeleteHead;
+#endif
     pDeleteHead = apNode;
     iDeleteCount++;
     if (iDeleteCount == pOwner->iDeleteBatchSize)
@@ -464,13 +478,21 @@ void TaskMap::LockFreeMapInterface::ScanForDeletedNodes()
     while (pDeleteHead)
     {
         HashListNode* pNode = pDeleteHead;
+#ifdef VIBLIVION
+        pDeleteHead = pNode->pDeletedNext;
+#else
         pDeleteHead = *(HashListNode**)&pNode->Data;
+#endif
         bool bKept = false;
         for (UInt32 i = 0; i < ireferencedNodeCount; i++)
         {
             if (pNode == ppSnapshot[i])
             {
+#ifdef VIBLIVION
+                pNode->pDeletedNext = pKept;
+#else
                 *(HashListNode**)&pNode->Data = pKept;
+#endif
                 inewDeleteCount++;
                 pKept = pNode;
                 bKept = true;
@@ -480,7 +502,9 @@ void TaskMap::LockFreeMapInterface::ScanForDeletedNodes()
         if (!bKept)
         {
             __int64 Key = pNode->Key;
+#ifndef VIBLIVION
             *(HashListNode**)&pNode->Data = 0;
+#endif
             pOwner->DeleteKey(Key);
             delete pNode;
         }
@@ -525,7 +549,13 @@ bool TaskMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, __int64 aKey)
         MarkedNext.SetMark(true);
         if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
+#ifdef VIBLIVION
+        // The thread that unlinks the node releases the task in DeleteNode, as in Remove. Retail also released it
+        // here, racing the DeleteNode of another thread's Find: both dropped a reference, and a finished tree
+        // billboard was freed while still in the post-process queue (IOManager::UpdateQueue during a save load).
+#else
         Current.GetPointer()->Data = 0;
+#endif
         MarkedPointer<HashListNode> UnmarkedCurrent(Current.GetPointer());
         UnmarkedCurrent.SetMark(false);
         if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
@@ -882,6 +912,10 @@ bool IOManager::RequeueTask(IOTask* apTask, IO_TASK_PRIORITY aeNewPriority)
 // FUNCTION PC1.2.1 0x00431F50 XB1.2.1 ? PC1.2 0x00431C50 PC1.1 - PC1.0 - XB1.0 ?.
 void BSTaskThread::Pause()
 {
+#ifdef VIBLIVION
+    if (bStopRequested)
+        return;
+#endif
     SignalSemaphore();
     WaitPauseSemaphore();
 }
@@ -1059,7 +1093,7 @@ void IOManager::LoadQueuedPriority(IO_TASK_PRIORITY aePriority)
                     Interface::LoadingPercent(Interface::eLoadingCellModels, fpercent);
                 UInt32 uiTasks = pManager->GetCount();
                 if (uiTasks > pManager->pPostProcessQueue->GetCount())
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                     Sleep(1);    // was 50 ms per poll while loader tasks run
 #else
                     Sleep(50);

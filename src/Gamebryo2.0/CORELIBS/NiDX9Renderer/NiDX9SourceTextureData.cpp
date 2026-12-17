@@ -427,14 +427,15 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
             UInt32 height = info.Height;
             D3DBaseTexturePtr texture = NULL;
             HRESULT result;
+            UInt32 dataSize = size;
             if (info.ResourceType == D3DRTYPE_TEXTURE)
             {
                 rhi::Texture* pkTexture = NULL;
                 if (info.ImageFileFormat == 4 /* D3DXIFF_DDS */)
                 {
-                    UInt32 lower = static_cast<UInt32>(g_iTexMipMapSkip);
-                    UInt32 upper = static_cast<UInt32>(g_iTexMipMapMinimum);
-                    if (image[0x50] & 4)
+                    UInt32 lower = g_iTexMipMapSkip > 0 ? static_cast<UInt32>(g_iTexMipMapSkip) : 0;
+                    UInt32 upper = g_iTexMipMapMinimum > 0 ? static_cast<UInt32>(g_iTexMipMapMinimum) : 0;
+                    if (lower && (image[0x50] & 4))
                     {
                     UInt32 divisor;
                     UInt32 fourCC = *reinterpret_cast<UInt32*>(image + 0x54);
@@ -451,15 +452,12 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
                         UInt8* data = image + DDS_HEADER_SIZE;
                         UInt32 newSize = size;
                         UInt32 levels = *reinterpret_cast<UInt32*>(image + 0x1C);
-                        UInt32 keep = levels - lower;
-                        if (keep <= upper)
-                            keep = upper;
-                        if (levels <= lower)
-                        {
-                            keep = levels;
-                            if (levels >= upper)
-                                keep = upper;
-                        }
+                        // Keep at least 1 mip level: glyphs/single-mip DDS with iTexMipMapMinimum=0
+                        // otherwise drop to levels=0 (128B header-only) and read past buffer on Vulkan.
+                        UInt32 minKeep = upper > 0 ? upper : 1;
+                        UInt32 keep = (levels > lower + minKeep)
+                            ? (levels - lower)
+                            : (levels < minKeep ? levels : minKeep);
                         while (levels > keep)
                         {
                             UInt32 blocksWide = (info.Width >> 2 < 1) ? 1 : info.Width >> 2;
@@ -484,26 +482,27 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
                                 newSize - DDS_HEADER_SIZE);
                             operator delete(image);
                             image = skipped;
+                            dataSize = newSize;
                         }
                     }
                     }
                 }
                 result = ((rhi::Device*)(device))->CreateTextureFromFileInMemory(
-                    image, size, &pkTexture);
+                    image, dataSize, &pkTexture);
                 texture = pkTexture;
             }
             else if (info.ResourceType == D3DRTYPE_CUBETEXTURE)
             {
                 rhi::CubeTexture* pkCubeTexture = NULL;
                 result = ((rhi::Device*)(device))->CreateCubeTextureFromFileInMemory(
-                    image, size, &pkCubeTexture);
+                    image, dataSize, &pkCubeTexture);
                 texture = pkCubeTexture;
             }
             else if (info.ResourceType == D3DRTYPE_VOLUMETEXTURE)
             {
                 rhi::VolumeTexture* pkVolumeTexture = NULL;
                 result = ((rhi::Device*)(device))->CreateVolumeTextureFromFileInMemory(
-                    image, size, &pkVolumeTexture);
+                    image, dataSize, &pkVolumeTexture);
                 texture = pkVolumeTexture;
             }
             else

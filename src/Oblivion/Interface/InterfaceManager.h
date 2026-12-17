@@ -100,7 +100,7 @@ class TESObjectREFR;
 // CLASS InterfaceManager. Name src: OR PDB
 class InterfaceManager
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:
@@ -210,13 +210,15 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0057D840 XB1.2.1 0x822DF6E8 PC1.2 0x0057D770 PC1.1 0x00572100 PC1.0 0x005722D0 XB1.0 ?.
     void UpdateScreenShape(SInt32 aiWidth, SInt32 aiHeight);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // [Display] iUIScale (75-150%): the canvas shrinks by it, so the HUD and small menus grow.
     static float QUIScale();
     // The extra scale (at most 1) that keeps a tile's menu inside the canvas and safe zone at the UI scale.
     static float QMenuFit(Tile* apTile);
     // Places and scales the menu and cursor roots for the canvas and UI scale.
     void ApplyUIScale();
+    // Cleared in Tile::Release() / Tile::~Tile() so Idle() detects if pover_target was freed across callbacks.
+    static Tile* spPickedTile;
 #endif
     // Fades a tile model tree between two alpha values. Argument names unknown.
     // Name & args src: OR PDB.

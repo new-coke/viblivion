@@ -1,6 +1,6 @@
 // OBSE's input layer over the game's Controls state. The top half is what game code includes (Types.h only).
 #pragma once
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 
 #include "Types.h"
 
@@ -88,6 +88,7 @@ public:
 	float			lastFrameLength;
 	DWORD			lastFrameTime;
 	std::deque<DIDEVICEOBJECTDATA> fakeBuffered;
+	UInt8			ReproHoldCount[kMaxButtons];
 
 	void SetMask(UInt16 keycode);
 	void SetUnMask(UInt16 keycode);
@@ -95,6 +96,8 @@ public:
 	void SetTap(UInt16 keycode);
 	void SetHold(UInt16 keycode);
 	void SetUnHold(UInt16 keycode);
+	// One update per repro input source. Distinct sources can map to the same key.
+	void SetReproHold(UInt16 keycode, bool down);
 	void SetHammer(UInt16 keycode, bool AHammer);
 	void SetUnHammer(UInt16 keycode);
 	bool IsKeyPressedSimulated(UInt16 keycode);  // simulated keypresses

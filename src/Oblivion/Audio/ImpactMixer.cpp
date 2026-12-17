@@ -1027,6 +1027,17 @@ void ImpactMixer::PlayHitSound(Actor* apAttacker, float afDamage, float afDefDam
     if (!abFakeHit)
     {
         TESSound* damageForm;
+#ifdef VIBLIVION
+        // In 32-bit 1.2.0416, ((TESCreature*)apTarget)->GetData()->eType reads Creature+0x104
+        // (bRagDoll, 0 or 1), so == 2 is always false and creatures always take the flesh/fur path.
+        // On x64, TESCreature::Data.eType shifts to +0x1E0 (0x40 bytes past sizeof(Creature) == 0x1A0),
+        // causing an out-of-bounds read; preserve vanilla 1.2.0416 audio parity without the OOB read.
+        if (apTarget->IsCreature())
+        {
+            flesh = true;
+            damageForm = pDataHandler->GetSound("PHYDamageFur");
+        }
+#else
         // Bethesda bug: the reference is read as its base form, so this tests Creature+0x104 against TESCreature::type undead.
         if (apTarget->IsCreature() && ((TESCreature*)apTarget)->GetData()->eType == 2)
             damageForm = pDataHandler->GetSound("PHYDamageBone");
@@ -1035,6 +1046,7 @@ void ImpactMixer::PlayHitSound(Actor* apAttacker, float afDamage, float afDefDam
             flesh = true;
             damageForm = pDataHandler->GetSound("PHYDamageFur");
         }
+#endif
         else
         {
             flesh = true;

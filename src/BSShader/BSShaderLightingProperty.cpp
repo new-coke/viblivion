@@ -549,7 +549,7 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
     afColor[0] *= fTint;
     afColor[1] *= fTint;
     afColor[2] *= fTint;
-    if (BSShaderManager::bHDR)
+    if (bFlag)
     {
         if (fTint > 1.0f)
         {
@@ -558,7 +558,7 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
             afColor[2] = NiColor::BLACK.b;
         }
     }
-    else if (bFlag && !g_bHDRPassSelect)
+    else if (BSShaderManager::bHDR && !g_bHDRPassSelect)
         *((NiColor*)afColor) = *((NiColor*)afColor) * BSShaderManager::fSunlightDimmer;
     Lighting30Shader::SetLightColor(aiSlot, NiColorA(afColor[0], afColor[1], afColor[2], apLight->fShadowLODDimmerTarget));
 }

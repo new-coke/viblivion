@@ -51,9 +51,12 @@ bool VulkanDevice::CreateImage(TexStorage& s, VkImageUsageFlags eExtraUsage, std
         img.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (s.usage & D3DUSAGE_DEPTHSTENCIL)
     {
-        // No TRANSFER_DST: NVK keeps ZCull only for depth written as an attachment.
+        // No TRANSFER_DST on NVK, which keeps ZCull only for depth written as an attachment (StretchDepth).
         img.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        img.usage &= ~VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!m_bDepthTransferDst || !(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_DST_BIT))
+            img.usage &= ~VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT))
+            img.usage &= ~VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     }
     VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     kInfo.flags = s.type == D3DRTYPE_CUBETEXTURE ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
@@ -151,7 +154,11 @@ GpuImage* VulkanDevice::ResolveForRead(VkCommandBuffer hCmd, GpuImage& kImg)
         kInfo.mipLevels = kInfo.arrayLayers = 1;
         kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-        kInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VkFormatProperties kProps = {};
+        vkGetPhysicalDeviceFormatProperties(m_hPhysical, kImg.format, &kProps);
+        bool bSampled = (kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+        kInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                      (bSampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
         VmaAllocationCreateInfo kAlloc = {};
         kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
         if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
@@ -163,7 +170,11 @@ GpuImage* VulkanDevice::ResolveForRead(VkCommandBuffer hCmd, GpuImage& kImg)
         r.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
         r.width = kImg.width;
         r.height = kImg.height;
+        r.usage = kInfo.usage;
+        r.viewType = VK_IMAGE_VIEW_TYPE_2D;
         r.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (bSampled)
+            r.sampledView = CreateView(r, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, true, 0);
     }
     Transition(hCmd, kImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(hCmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -265,7 +276,8 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
     int64_t tWait = 0;
     for (int iTry = 0; uiSize <= m_uiStagingBlock; iTry++)
     {
-        uint32_t uiWait = ~0u;
+        bool bCanWait = false;
+        uint64_t uiGfx = 0, uiXfer = 0;
         {
             std::lock_guard<std::mutex> kLock(m_kStagingMutex);
             uint32_t n = (uint32_t)m_kStaging.size();
@@ -280,8 +292,17 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
                 for (uint32_t i = 1; i <= n && uiPick == ~0u; i++)
                 {
                     uint32_t j = (m_uiStagingCur + i) % n;
-                    if (j != m_uiStagingCur && StagingBlockFree(m_kStaging[j], uiGfxDone, uiXferDone))
+                    const StagingBlock& b = m_kStaging[j];
+                    if (StagingBlockFree(b, uiGfxDone, uiXferDone))
                         uiPick = j;
+                    else if (!bCanWait && !b.pending)
+                    {
+                        // Pending copies may be in the render thread's open chunk while it waits for this loader.
+                        // Only a fully recorded block can be reclaimed by submitting work and waiting for the GPU.
+                        uiGfx = b.gfxTag;
+                        uiXfer = b.xferTag;
+                        bCanWait = true;
+                    }
                 }
                 if (uiPick == ~0u && n < m_uiStagingMax)
                 {
@@ -299,8 +320,6 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
                     b.gfxTag = b.xferTag = 0;
                     m_uiStagingCur = uiPick;
                 }
-                else if (n)
-                    uiWait = (m_uiStagingCur + 1) % n;  // the oldest block
             }
             if (uiPick != ~0u)
             {
@@ -319,23 +338,13 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
                 return true;
             }
         }
-        // Everything is in flight and the cap is reached. The render thread takes a buffer of its own; a loader
-        // waits for the GPU to finish the oldest block, asking the worker to submit it if it is still open.
-        if (bRender || uiWait == ~0u || iTry > 2000)
+        // Use a dedicated buffer if making room would require the render thread to publish more commands.
+        if (bRender || !bCanWait || iTry > 2000)
             break;
         if (!tWait)
         {
             tWait = Ticks();
             m_aStagingFlushes++;
-        }
-        uint64_t uiGfx, uiXfer;
-        uint32_t uiPending;
-        {
-            std::lock_guard<std::mutex> kLock(m_kStagingMutex);
-            const StagingBlock& b = m_kStaging[uiWait];
-            uiGfx = b.gfxTag;
-            uiXfer = b.xferTag;
-            uiPending = b.pending;
         }
         if (uiXfer > m_aXferSubmitted.load() && !m_aXferFlushAsked.exchange(true))
             Emit([this]() {
@@ -348,7 +357,7 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
                 m_aSubmitAsked = false;
                 Submit(false, VK_NULL_HANDLE);
             });
-        if (uiPending || uiGfx > m_aSubmittedSerial.load() || uiXfer > m_aXferSubmitted.load())
+        if (uiGfx > m_aSubmittedSerial.load() || uiXfer > m_aXferSubmitted.load())
         {
             Sleep(1);
             continue;
@@ -660,7 +669,8 @@ void VulkanDevice::W_ReadbackSub(TexStorage& s, uint32_t uiSub, uint8_t* pDst, u
     const FormatInfo& f = *s.fmt;
     uint32_t w = s.LevelWidth(uiLevel), h = s.LevelHeight(uiLevel), d = s.LevelDepth(uiLevel);
     uint32_t uiRows = FormatRows(f, h);
-    uint32_t uiVkPitch = ((w + f.blockDim - 1) / f.blockDim) * f.vkBlockBytes;
+    uint32_t uiBlockBytes = (s.hasImage && s.img.format == VK_FORMAT_D16_UNORM_S8_UINT) ? 2u : f.vkBlockBytes;
+    uint32_t uiVkPitch = ((w + f.blockDim - 1) / f.blockDim) * uiBlockBytes;
     GpuBuffer kBuf;
     if (!CreateBuffer((VkDeviceSize)uiVkPitch * uiRows * d, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, kBuf))
         return;
@@ -682,7 +692,7 @@ void VulkanDevice::W_ReadbackSub(TexStorage& s, uint32_t uiSub, uint8_t* pDst, u
     Transition(hCmd, s.img, eOld);
     FlushAndWait();
     vmaInvalidateAllocation(m_hAllocator, kBuf.alloc, 0, VK_WHOLE_SIZE);
-    uint32_t uiBytes = std::min(uiPitch, FormatPitch(f, w));
+    uint32_t uiBytes = std::min(uiPitch, std::min(uiVkPitch, FormatPitch(f, w)));
     for (uint32_t z = 0; z < d; z++)
         for (uint32_t y = 0; y < uiRows; y++)
         {
@@ -1231,9 +1241,98 @@ HRESULT VulkanDevice::W_GetRenderTargetData(Surface* pRenderTarget, Surface* pDe
     return D3D_OK;
 }
 
-static VkImageAspectFlags CopyAspect(const GpuImage& img)
+// A depth StretchRect: D3D9 allows only a whole depth surface into another of its size and format. The game copies the
+// scene's depth into the shared depth buffer this way before the passes that depth-test against it, such as the
+// refraction normals that draw Chameleon and Invisibility (BSShaderAccumulator::RenderNormals); skipped, they test
+// against whatever depth that buffer last held. A multisampled source is resolved (sample 0) by an empty rendering
+// pass; a single-sample one is copied. The caller has ended the rendering pass.
+HRESULT VulkanDevice::StretchDepth(VkSurfaceObj* s, VkSurfaceObj* d, const RECT& sr, const RECT& dr)
 {
-    return img.aspect;
+    GpuImage& si = s->m_pStorage->img;
+    GpuImage& di = d->m_pStorage->img;
+    bool bWhole = sr.left == 0 && sr.top == 0 && sr.right == (LONG)s->Width() && sr.bottom == (LONG)s->Height() &&
+                  dr.left == 0 && dr.top == 0 && dr.right == (LONG)d->Width() && dr.bottom == (LONG)d->Height();
+    if (si.image == di.image || !(si.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || si.aspect != di.aspect ||
+        si.format != di.format || s->Width() != d->Width() || s->Height() != d->Height() || !bWhole || s->Level() ||
+        d->Level() || s->Face() || d->Face())
+    {
+        static bool s_bLogged;
+        if (!s_bLogged)
+            Log("Vulkan: depth StretchRect between incompatible surfaces or sub-rectangles refused");
+        s_bLogged = true;
+        return D3DERR_INVALIDCALL;
+    }
+    VkCommandBuffer hCmd = MainCmd();
+    auto Barrier = [hCmd](VkPipelineStageFlags2 eSrcStage, VkAccessFlags2 eSrcAccess, VkPipelineStageFlags2 eDstStage,
+                          VkAccessFlags2 eDstAccess) {
+        VkMemoryBarrier2 b = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        b.srcStageMask = eSrcStage;
+        b.srcAccessMask = eSrcAccess;
+        b.dstStageMask = eDstStage;
+        b.dstAccessMask = eDstAccess;
+        VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        kDep.memoryBarrierCount = 1;
+        kDep.pMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(hCmd, &kDep);
+    };
+    if (si.samples > 1)
+    {
+        // Depth and stencil resolves run in the colour output stage (reading via COLOR_ATTACHMENT_READ and writing the
+        // resolve target via COLOR_ATTACHMENT_WRITE); both attachments stay in DEPTH_STENCIL_ATTACHMENT_OPTIMAL, so
+        // explicit barriers order the resolve after prior depth writes/reads and before the next depth tests.
+        const VkPipelineStageFlags2 eTests =
+            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        const VkAccessFlags2 eDepthRW =
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        const VkPipelineStageFlags2 eResolve = eTests | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        const VkAccessFlags2 eResolveRW =
+            eDepthRW | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        bool bFreshSrc = si.layout == VK_IMAGE_LAYOUT_UNDEFINED;
+        Transition(hCmd, si, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        Transition(hCmd, di, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        Barrier(eTests, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, eResolve, eResolveRW);
+        VkRenderingAttachmentInfo kDepth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        kDepth.imageView = s->AttachmentView();
+        kDepth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        kDepth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;  // the one mode every device supports for both
+        kDepth.resolveImageView = d->AttachmentView();
+        kDepth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        kDepth.loadOp = bFreshSrc ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
+        kDepth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingAttachmentInfo kStencil = kDepth;
+        VkRenderingInfo kInfo = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+        kInfo.renderArea = {{0, 0}, {s->Width(), s->Height()}};
+        kInfo.layerCount = 1;
+        kInfo.pDepthAttachment = &kDepth;
+        if (si.aspect & VK_IMAGE_ASPECT_STENCIL_BIT)
+            kInfo.pStencilAttachment = &kStencil;
+        g_aStatPasses.fetch_add(1, std::memory_order_relaxed);
+        vkCmdBeginRendering(hCmd, &kInfo);
+        vkCmdEndRendering(hCmd);
+        Barrier(eResolve, eResolveRW, eTests, eDepthRW);
+        return D3D_OK;
+    }
+    if (!(si.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || !(di.usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+    {
+        static bool s_bLogged;
+        if (!s_bLogged)
+            Log("Vulkan: depth StretchRect skipped: this driver's depth surfaces take no copies");
+        s_bLogged = true;
+        return D3D_OK;
+    }
+    // Transition orders prior attachment writes before the copy; only back-to-back copies into di share a layout.
+    if (di.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        Barrier(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    Transition(hCmd, si, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    Transition(hCmd, di, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageCopy c = {};
+    c.srcSubresource = {si.aspect, 0, 0, 1};
+    c.dstSubresource = c.srcSubresource;
+    c.extent = {s->Width(), s->Height(), 1};
+    vkCmdCopyImage(hCmd, si.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, di.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   1, &c);
+    return D3D_OK;
 }
 
 HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface* pDst, const RECT* pDstRect,
@@ -1251,16 +1350,10 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
     EndRendering();
     VkCommandBuffer hCmd = MainCmd();
     si.lastUse = si.lastMainUse = di.lastUse = di.lastMainUse = m_uiSerial;
-    if (di.samples > 1 || ((si.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && si.samples > 1))
-        return D3DERR_INVALIDCALL;  // D3D9 only resolves colour into single-sample surfaces
-    if (!(di.usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
-    {
-        static bool s_bLogged;
-        if (!s_bLogged)
-            Log("Vulkan: StretchRect into a depth surface skipped");
-        s_bLogged = true;
-        return D3D_OK;
-    }
+    if (di.samples > 1)
+        return D3DERR_INVALIDCALL;  // D3D9 only resolves into single-sample surfaces
+    if ((si.aspect | di.aspect) & VK_IMAGE_ASPECT_DEPTH_BIT)
+        return StretchDepth(s, d, sr, dr);
     bool bSameSize = (sr.right - sr.left) == (dr.right - dr.left) && (sr.bottom - sr.top) == (dr.bottom - dr.top);
     if (si.samples > 1 && bSameSize && si.format == di.format)
     {
@@ -1315,9 +1408,9 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
     if (bSameSize && si.format == di.format)
     {
         VkImageCopy c = {};
-        c.srcSubresource = {CopyAspect(si), s->Level(), s->Face(), 1};
+        c.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, s->Level(), s->Face(), 1};
         c.srcOffset = {sr.left, sr.top, 0};
-        c.dstSubresource = {CopyAspect(di), d->Level(), d->Face(), 1};
+        c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, d->Level(), d->Face(), 1};
         c.dstOffset = {dr.left, dr.top, 0};
         c.extent = {(uint32_t)(sr.right - sr.left), (uint32_t)(sr.bottom - sr.top), 1};
         vkCmdCopyImage(hCmd, kSrcImg.image, eSrcL, di.image, eDstL, 1, &c);
@@ -1325,13 +1418,12 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
     else
     {
         VkImageBlit b = {};
-        b.srcSubresource = {CopyAspect(si), s->Level(), s->Face(), 1};
+        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, s->Level(), s->Face(), 1};
         b.srcOffsets[0] = {sr.left, sr.top, 0};
         b.srcOffsets[1] = {sr.right, sr.bottom, 1};
-        b.dstSubresource = {CopyAspect(di), d->Level(), d->Face(), 1};
+        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, d->Level(), d->Face(), 1};
         b.dstOffsets[0] = {dr.left, dr.top, 0};
         b.dstOffsets[1] = {dr.right, dr.bottom, 1};
-        bool bDepth = (si.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
         VkFormatProperties kSrcProps, kDstProps;
         vkGetPhysicalDeviceFormatProperties(m_hPhysical, si.format, &kSrcProps);
         vkGetPhysicalDeviceFormatProperties(m_hPhysical, di.format, &kDstProps);
@@ -1345,7 +1437,7 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
         }
         else
         {
-            bool bLinear = Filter == D3DTEXF_LINEAR && !bDepth &&
+            bool bLinear = Filter == D3DTEXF_LINEAR &&
                            (kSrcProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
             vkCmdBlitImage(hCmd, kSrcImg.image, eSrcL, di.image, eDstL, 1, &b, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
         }
@@ -1558,8 +1650,8 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
     if (!s)
         return D3DERR_INVALIDCALL;
     TexStorage& t = *s->m_pStorage;
-    VkFormat eVk = t.fmt->vk;
-    uint32_t uiBpp = t.fmt->vkBlockBytes;
+    VkFormat eVk = t.hasImage ? t.img.format : t.fmt->vk;
+    uint32_t uiBpp = (eVk == VK_FORMAT_D16_UNORM || eVk == VK_FORMAT_D16_UNORM_S8_UINT) ? 2u : t.fmt->vkBlockBytes;
     if (t.fmt->blockDim != 1 || t.fmt->conversion != FormatConversion::None)
         return E_NOTIMPL;
     uint32_t w = s->Width(), h = s->Height();
@@ -1600,10 +1692,19 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
         }
         case VK_FORMAT_R32_SFLOAT:
         case VK_FORMAT_D32_SFLOAT:
+        case VK_FORMAT_D32_SFLOAT_S8_UINT:
         {
             float f;
             memcpy(&f, p, 4);
             o[0] = o[1] = o[2] = To8(f);
+            break;
+        }
+        case VK_FORMAT_D16_UNORM:
+        case VK_FORMAT_D16_UNORM_S8_UINT:
+        {
+            uint16_t v;
+            memcpy(&v, p, 2);
+            o[0] = o[1] = o[2] = (uint8_t)(v >> 8);
             break;
         }
         case VK_FORMAT_D24_UNORM_S8_UINT:
@@ -1615,6 +1716,12 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
         }
         default:
             o[0] = o[1] = o[2] = p[0];
+        }
+        if (s == m_pBackBuffer && !m_bGammaIdentity)
+        {
+            o[0] = (uint8_t)((m_kGammaRamp.red[o[0]] * 255u + 32767u) / 65535u);
+            o[1] = (uint8_t)((m_kGammaRamp.green[o[1]] * 255u + 32767u) / 65535u);
+            o[2] = (uint8_t)((m_kGammaRamp.blue[o[2]] * 255u + 32767u) / 65535u);
         }
     }
     return WritePNG(pDestFile, w, h, kRGB.data()) ? D3D_OK : E_FAIL;

@@ -122,7 +122,7 @@ struct PipelineDesc
         rendering.colorAttachmentCount = uiColorCount;
         rendering.pColorAttachmentFormats = formats;
         rendering.depthAttachmentFormat = k.dsFormat;
-        if (k.dsFormat == VK_FORMAT_D24_UNORM_S8_UINT || k.dsFormat == VK_FORMAT_D32_SFLOAT_S8_UINT)
+        if (HasStencilFormat(k.dsFormat))
             rendering.stencilAttachmentFormat = k.dsFormat;
     }
 };

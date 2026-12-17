@@ -8,6 +8,10 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiFile.h"
 #include <malloc.h>
+#ifdef VIBLIVION
+#include <mutex>
+#include <vector>
+#endif
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include "SDK/zlib/zlib121/zlib.h"
@@ -393,10 +397,37 @@ inline TESFileThreadMap*& GetThreadSafeFiles(TESFile* apFile)
     return apFile->pThreadSafeFileMap;
 }
 
+#ifdef VIBLIVION
+static std::mutex s_kThreadSafeFileMutex;
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00451000 XB1.2.1 0x82172748 PC1.2 0x004511C0 PC1.1 0x0044BC00 PC1.0 0x0044BD10 XB1.0 ?.
 void TESFile::ClearThreadSafeFiles()
 {
+#ifdef VIBLIVION
+    std::vector<TESFile*> kFiles;
+    {
+        std::lock_guard<std::mutex> kLock(s_kThreadSafeFileMutex);
+        TESFileThreadMap* pMap = GetThreadSafeFiles(this);
+        if (!pMap)
+            return;
+        void* iter = pMap->GetFirstPos();
+        while (iter)
+        {
+            TESFile* pfile = 0;
+            UInt32 iignore;
+            pMap->GetNext(iter, iignore, pfile);
+            if (pfile)
+                kFiles.push_back(pfile);
+        }
+        pMap->RemoveAll();
+        delete pMap;
+        GetThreadSafeFiles(this) = 0;
+    }
+    for (TESFile* pFile : kFiles)
+        delete pFile;
+#else
     if (!GetThreadSafeFiles(this))
         return;
     void* iter = GetThreadSafeFiles(this)->GetFirstPos();
@@ -412,6 +443,7 @@ void TESFile::ClearThreadSafeFiles()
     GetThreadSafeFiles(this)->RemoveAll();
     delete GetThreadSafeFiles(this);
     GetThreadSafeFiles(this) = 0;
+#endif
 }
 
 // Name src: OR PDB.
@@ -522,6 +554,9 @@ void TESFile::TESRewind(bool getform)
 // FUNCTION PC1.2.1 0x00451F80 XB1.2.1 0x82172888 PC1.2 0x00452140 PC1.1 0x0044C9D0 PC1.0 0x0044CB10 XB1.0 ?.
 TESFile* TESFile::GetThreadSafeFileForThread(UInt32 aiThreadID)
 {
+#ifdef VIBLIVION
+    std::lock_guard<std::mutex> kLock(s_kThreadSafeFileMutex);
+#endif
     TESFile* pretfile = 0;
     if (GetThreadSafeFiles(this))
     {

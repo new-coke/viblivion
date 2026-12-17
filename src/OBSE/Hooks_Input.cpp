@@ -100,6 +100,17 @@ void OSInputGlobalsEx::SetUnHold(UInt16 keycode){
 	else if (keycode < 256) KeyMaskState[keycode] &= ~kStateHolded;
 }
 
+void OSInputGlobalsEx::SetReproHold(UInt16 keycode, bool down)
+{
+	if (keycode >= kMaxButtons)
+		return;
+	UInt8& count = ReproHoldCount[keycode];
+	if (down)
+		++count;
+	else if (count)
+		--count;
+}
+
 void OSInputGlobalsEx::SetHammer(UInt16 keycode, bool AHammer){
 	if (keycode >= 256 && keycode < kMaxButtons) {
 		if (this->oldMouseButtonSwap && keycode == 256) keycode = 257;
@@ -374,7 +385,8 @@ void OSInputGlobalsEx::InputPollFakeHandle() {
 			
 			if (FrameIndex == 1 && (MouseMaskState.rgbButtons[idxs] & kStateAHammered) == kStateAHammered) CurrentMouseState->rgbButtons[idxs] = 0x80;
 			
-			if ((MouseMaskState.rgbButtons[idxs] & kStateHolded) == kStateHolded) CurrentMouseState->rgbButtons[idxs] = 0x80;
+			if ((MouseMaskState.rgbButtons[idxs] & kStateHolded) == kStateHolded || ReproHoldCount[256 + idx])
+				CurrentMouseState->rgbButtons[idxs] = 0x80;
 			
 			if ((MouseMaskState.rgbButtons[idxs] & kStateDisabled) == kStateDisabled) CurrentMouseState->rgbButtons[idxs] = 0;
 		
@@ -393,7 +405,8 @@ void OSInputGlobalsEx::InputPollFakeHandle() {
 
 		if (FrameIndex == 1 && (KeyMaskState[idx] & kStateAHammered) == kStateAHammered) CurrentKeyState[idx] = 0x80;
 
-		if ((KeyMaskState[idx] & kStateHolded) == kStateHolded) CurrentKeyState[idx] = 0x80;
+		if ((KeyMaskState[idx] & kStateHolded) == kStateHolded || ReproHoldCount[idx])
+			CurrentKeyState[idx] = 0x80;
 
 		if ((KeyMaskState[idx] & kStateDisabled) == kStateDisabled) CurrentKeyState[idx] = 0;
 
@@ -429,7 +442,7 @@ int OSInputGlobalsEx::GetBufferedKeyStateChange(UInt32* key) {
 	return 2 - ((temp.dwData & 0x80) == 0x80);
 }
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 // OBSE's InitializeEx, run after the game's input constructor
 void OBSEHooks::InputInit(char (*apKeyState)[0x100], _DIMOUSESTATE2* apMouseState, UInt8 (*apControlMap)[0x1D],
 	bool abMouseButtonsSwapped)
@@ -445,6 +458,7 @@ void OBSEHooks::InputInit(char (*apKeyState)[0x100], _DIMOUSESTATE2* apMouseStat
 	input->oldMouseButtonSwap = abMouseButtonsSwapped;
 	ZeroMemory(input->KeyMaskState, sizeof(input->KeyMaskState));
 	ZeroMemory(&input->MouseMaskState, sizeof(input->MouseMaskState));
+	ZeroMemory(input->ReproHoldCount, sizeof(input->ReproHoldCount));
 	input->MouseDisabled = 0;
 	input->FrameIndex = 0;
 	input->MouseAxisMovementPerSecond[0] = 0;
@@ -472,7 +486,7 @@ SInt32 OBSEHooks::InputFakeBufferedKey(UInt32* apKey)
 // menu class whose shortcut keys text input disabled, 0 for none
 static SInt32 s_shortcutsDisabledClass = 0;
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 bool OBSEHooks::MenuKeysDisabled(Menu* apMenu)
 {
 	return s_shortcutsDisabledClass && apMenu && apMenu->GetClass() == s_shortcutsDisabledClass;

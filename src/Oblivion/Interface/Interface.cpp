@@ -180,6 +180,7 @@
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/Interface/Menus/MapMenu.h"
 #include "Oblivion/Interface/MenuConsole.h"
+#include "Repro.h"
 #include "Oblivion/Interface/Menus/MessageMenu.h"
 #include "Oblivion/Interface/Menus/NegotiateMenu.h"
 #include "Oblivion/Interface/Menus/OptionsMenu.h"
@@ -863,7 +864,7 @@ void Interface::HideMagicPopupMenu()
         MagicPopupMenu::Hide();
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x822D3880 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void Interface::HideMenuPopups()
@@ -906,7 +907,7 @@ extern SettingT<INISettingCollection> iDebugTextTopBottomOffset;
 
 #include "TESShared/BSTimer.h"
 #include "FpsUnlock.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -1883,11 +1884,12 @@ void Interface::PrintLine(BSStringT<char> aFormat, ...)
     if (InterfaceManager::Instance(false, true) && InterfaceManager::Instance(false, true)->GetCursor())
     {
         if ((MenuConsole::Instance(false) && MenuConsole::Instance(true)->IsVisible())
-            || CombatController::GetShowVerboseMessages())
+            || CombatController::GetShowVerboseMessages() || Repro::bActive)
         {
             va_list xlist;
             va_start(xlist, aFormat);
             MenuConsole::Instance(true)->PrintLine(aFormat.m_data, xlist);
+            va_end(xlist);
         }
     }
 }
@@ -2012,11 +2014,11 @@ void Interface::SetMenuSystemVisible(bool abVisible)
 // FUNCTION PC1.2.1 0x00579B60 XB1.2.1 0x822E32F0 PC1.2 0x00579A60 PC1.1 0x0056CD70 PC1.0 0x0056CF70 XB1.0 ?.
 void Interface::PrintLine(const char* apString, ...)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (OBSEHooks::QConsoleOutputSuppressed())  // OBSE's ToggleConsoleOutput
         return;
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     {
         va_list kArgs;
         va_start(kArgs, apString);
@@ -2029,11 +2031,12 @@ void Interface::PrintLine(const char* apString, ...)
 #else
     if (InterfaceManager::Instance(false, true) && InterfaceManager::Instance(false, true)->GetCursor())
     {
-        if (MenuConsole::Instance(true)->IsVisible() || CombatController::GetShowVerboseMessages())
+        if (MenuConsole::Instance(true)->IsVisible() || CombatController::GetShowVerboseMessages() || Repro::bActive)
         {
             va_list args;
             va_start(args, apString);
             MenuConsole::Instance(true)->PrintLine(apString, args);
+            va_end(args);
         }
     }
 #endif
@@ -2082,7 +2085,7 @@ void InterfaceManager::LocalMessgeResults()
 // FUNCTION PC1.2.1 0x00579CF0 XB1.2.1 0x822D4110 PC1.2 0x00579BF0 PC1.1 0x0056CF80 PC1.0 0x0056D180 XB1.0 ?.
 char Interface::CreateModalMessageMenu(const char* aText, SInt32 aiFirstButtonResult, const char* axFirst, ...)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (FpsUnlock::QHarnessAutoAnswer(aText))
         return (char)aiFirstButtonResult;
 #endif
@@ -2106,7 +2109,7 @@ char Interface::CreateModalMessageMenu(const char* aText, SInt32 aiFirstButtonRe
     {
 #ifndef XENON
         // The Xbox has no window message pump.
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::PumpEvents();
 #else
         MSG kMsg;
@@ -2179,7 +2182,7 @@ bool Interface::InDialog()
 // FUNCTION PC1.2.1 0x0057ACC0 XB1.2.1 0x822D6478 PC1.2 0x0057ABC0 PC1.1 0x0056DF90 PC1.0 0x0056E190 XB1.0 ?.
 bool Interface::ShowText(const char* apString, TESGameSoundHandle* apHandle, SInt32 abIsNotice, float afShowSeconds)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (OBSEHooks::QUIMessagesSuppressed())  // OBSE's ToggleUIMessages
         return false;
 #endif

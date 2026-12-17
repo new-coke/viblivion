@@ -255,6 +255,9 @@
 #include "BSShader/ShadowLightShader.h"
 #include "BSShader/ShadowSceneLight.h"
 #include "BSShader/BSShader.h"
+#ifdef VIBLIVION
+#include "FpsUnlock.h"
+#endif
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009DFFE0 XB1.2.1 ? PC1.2 0x009DFD00 PC1.1 0x009A5A00 PC1.0 0x0099EA20 XB1.0 ?.
@@ -1233,20 +1236,46 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
         return;
 
     if (spCamera == 0)
-    {
         spCamera = new NiCamera;
-        if (!spReflectionTexture)
-#ifdef TES4_FPS_UNLOCK
-        {
-            // Screen-sized reflection target (shares screen depth); retail's square 256x256 was heavily magnified.
-            NiRenderTargetGroup* pScreen = BSShaderManager::pRenderer->GetDefaultRenderTargetGroup();
-            spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer),
-                pScreen->GetWidth(0), pScreen->GetHeight(0), 0, 0, 0);
-        }
-#else
-            spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 0x100, 0, 0, 0);
-#endif
+
+#ifdef VIBLIVION
+    // Size reflection target to SceneTargetSize (matching world scale & adaptive resolution) and
+    // re-borrow if screen size, iSceneScale, or dynamic scale changed, or if spReflectionTexture was
+    // freed while spCamera remained non-null (bUseWaterReflections toggled off->on).
+    NiRenderTargetGroup* pScreen = BSShaderManager::pRenderer->GetDefaultRenderTargetGroup();
+    UInt32 uiReflW = pScreen ? pScreen->GetWidth(0) : 0;
+    UInt32 uiReflH = pScreen ? pScreen->GetHeight(0) : 0;
+    FpsUnlock::SceneTargetSize(uiReflW, uiReflH);
+    if (!uiReflW || !uiReflH)
+        return;
+    UInt32 uiExpW = uiReflW;
+    UInt32 uiExpH = uiReflH;
+    if (!g_bBlurP20Flag)
+    {
+        UInt32 uiMax = uiReflW > uiReflH ? uiReflW : uiReflH;
+        UInt32 uiPow = 1;
+        while (uiPow < uiMax)
+            uiPow <<= 1;
+        uiExpW = uiExpH = uiPow;
     }
+    if (spReflectionTexture
+        && (spReflectionTexture->GetWidth() != uiExpW || spReflectionTexture->GetHeight() != uiExpH))
+    {
+        if (g_pkWaterShader)
+            g_pkWaterShader->SetWaterShaderReflectionTexture(0);
+        BSShaderManager::pTextureManager->ReturnRenderedTexture(spReflectionTexture);
+        spReflectionTexture = 0;
+    }
+    if (!spReflectionTexture)
+        spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+            ((NiD3DRenderer*)BSShaderManager::pRenderer), uiReflW, uiReflH, 0, 0, 0);
+#else
+    if (!spReflectionTexture)
+        spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+            ((NiD3DRenderer*)BSShaderManager::pRenderer), 0x100, 0, 0, 0);
+#endif
+    if (!spReflectionTexture || !spReflectionTexture->GetRenderTargetGroup())
+        return;
 
     float fHeight = fLastWaterHeight;
     TESObjectCELL* pCell = pPlayer->GetWaterCell((float)TESWaterSystem::iNearWaterRadius.uValue.u);
@@ -1888,7 +1917,7 @@ struct TESWaterGridRoot
 struct TESWaterGridData
 {
     UInt32 pad00;                   // 00. Name src: inferred
-#ifdef TES4_PTR64  // mirrors TESWater: bOn, spWaterNode, spaWaterGeometry
+#ifdef VIBLIVION  // mirrors TESWater: bOn, spWaterNode, spaWaterGeometry
     void* pad04;                    // 04. Name src: inferred
 #else
     UInt32 pad04;                   // 04. Name src: inferred

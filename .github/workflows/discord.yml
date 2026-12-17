@@ -1,0 +1,70 @@
+# Posts the release workflow's results to Discord: every run goes to #ci-builds through a webhook, and a finished
+# v* tag release is announced in #releases by a bot, so the post can be published to servers following the channel
+# (webhook posts can't publish themselves). Each part is skipped until its secret and variables are set.
+name: discord
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Post the run to #ci-builds
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_CI_WEBHOOK }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          REF: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          ACTOR: ${{ github.event.workflow_run.actor.login }}
+        run: |
+          [ -n "$WEBHOOK" ] || { echo 'DISCORD_CI_WEBHOOK is not set, skipping'; exit 0; }
+          case "$CONCLUSION" in
+            success) colour=3066993; icon='✅' ;;
+            cancelled|skipped) colour=9807270; icon='⚪' ;;
+            *) colour=15158332; icon='❌' ;;
+          esac
+          jq -n --arg icon "$icon" --arg conclusion "$CONCLUSION" --arg ref "$REF" --arg url "$RUN_URL" \
+                --arg sha "${SHA:0:7}" --arg event "$EVENT" --arg actor "$ACTOR" --argjson colour "$colour" \
+            '{username: "CI", allowed_mentions: {parse: []},
+              embeds: [{title: "\($icon) release build \($conclusion): \($ref)", url: $url, color: $colour,
+                        description: "Commit `\($sha)` · \($event) by \($actor)"}]}' |
+            curl -sSf -H 'Content-Type: application/json' -d @- "$WEBHOOK" > /dev/null
+
+  announce:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Announce in #releases and publish it to followers
+        env:
+          TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          CHANNEL: ${{ vars.DISCORD_RELEASES_CHANNEL_ID }}
+          ROLE: ${{ vars.DISCORD_RELEASE_PINGS_ROLE_ID }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$CHANNEL" ]; then
+            echo 'DISCORD_BOT_TOKEN or DISCORD_RELEASES_CHANNEL_ID is not set, skipping'; exit 0
+          fi
+          gh release view "$TAG" --repo "$REPO" --json name,url,body > release.json
+          api="https://discord.com/api/v10/channels/$CHANNEL/messages"
+          id=$(jq --arg role "$ROLE" \
+            '{content: (if $role != "" then "<@&\($role)>" else "" end),
+              allowed_mentions: {parse: [], roles: (if $role != "" then [$role] else [] end)},
+              embeds: [{title: "Viblivion \(.name)", url: .url, color: 5793266,
+                        description: (.body | if length > 3500 then .[:3500] + "…" else . end)}]}' release.json |
+            curl -sSf -H "Authorization: Bot $TOKEN" -H 'Content-Type: application/json' -d @- "$api" | jq -r .id)
+          curl -sSf -X POST -H "Authorization: Bot $TOKEN" "$api/$id/crosspost" > /dev/null
