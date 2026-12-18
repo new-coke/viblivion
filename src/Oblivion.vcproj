@@ -117,6 +117,10 @@
 			RelativePath="Repro.h"
 			>
 		</File>
+		<File
+			RelativePath="FarDetail.h"
+			>
+		</File>
 		<Filter
 			Name="SDK\BSMemory"
 			>
@@ -2195,6 +2199,10 @@
 		</File>
 		<File
 			RelativePath="Repro.cpp"
+			>
+		</File>
+		<File
+			RelativePath="FarDetail.cpp"
 			>
 		</File>
 		<Filter

@@ -241,6 +241,10 @@
 #include <windows.h>
 #include <xmmintrin.h>
 #include "TESShared/GlobalFunc.h"
+#ifdef VIBLIVION
+#include "FarDetail.h"
+#include <algorithm>
+#endif
 
 // GLOBAL PC1.2.1 0x00B09AE4 XB1.2.1 ? PC1.2 0x00B09AE4 PC1.1 0x00ACAC42 PC1.0 0x00AB5642 XB1.0 ?. Name src: OR PDB
 bool bUpdateShaderGrass = true;
@@ -435,6 +439,121 @@ TESTerrainLODManager::TESTerrainLODManager()
     g_afGrassWindMagnitude[0] = fGrassWindMagnitudeMin.uValue.f;
     g_afGrassWindMagnitude[1] = fGrassWindMagnitudeMax.uValue.f;
 }
+
+#ifdef VIBLIVION
+extern SettingT<INISettingCollection> fGrassEndDistance;
+// Far grass: every loaded cell in range gets grass (retail did the camera's 3x3), thinner with distance, on a budget.
+// It runs only with the far detail ring on or the grass distance past retail's top; otherwise grass is as shipped.
+// [Grass] fGrassFullDensityDistance: full density up to here, then halved every 1.41x down to 1/8 (0 = never thins).
+SettingT<INISettingCollection> fGrassFullDensityDistance("fGrassFullDensityDistance:Grass", 3000.0f);
+// [Grass] fGrassBuildBudgetMS: main-thread milliseconds a frame may spend placing grass (loading screens: no limit).
+SettingT<INISettingCollection> fGrassBuildBudgetMS("fGrassBuildBudgetMS:Grass", 1.5f);
+static float s_fGrassDensityScale = 1.0f;   // CreateGrass: blade density factor of the block being built
+static bool s_bGrassBuildIncomplete;        // CreateGrass: a grass type of the block could not be built yet
+static bool s_bGrassPending;                // UpdateGrass left blocks for a later frame
+static LONGLONG s_iGrassBudgetEnd;          // QPC deadline of this update; 0 = no limit
+static bool s_bFarGrass;                    // far grass is on for this update
+static float s_fGrassCapDist = FLT_MAX;     // far grass stops here once the block cap is reached
+static const SInt32 kiGrassMaxLevel = 6;
+static const float kfRetailGrassEnd = 8000.0f;   // top of the retail grass distance slider
+
+// Whether far grass runs: the far detail ring is on or the grass reaches past what retail allowed.
+static bool FarGrassWanted()
+{
+    return FarDetail::QCells() > 0 || fGrassEndDistance.uValue.f > kfRetailGrassEnd + 1.0f;
+}
+
+// Density level of a block at a distance: 0 = full, each level halves the density per two levels.
+static SInt32 GrassDensityLevel(float afDist)
+{
+    float fFull = fGrassFullDensityDistance.uValue.f;
+    if (fFull <= 0.0f || afDist <= fFull)
+        return 0;
+    SInt32 iLevel = 1 + (SInt32)(2.0f * log2f(afDist / fFull));
+    return iLevel > kiGrassMaxLevel ? kiGrassMaxLevel : iLevel;
+}
+
+static float GrassLevelScale(SInt32 aiLevel)
+{
+    return powf(2.0f, -0.5f * (float)aiLevel);
+}
+
+static bool GrassBudgetSpent()
+{
+    if (!s_iGrassBudgetEnd)
+        return false;
+    LARGE_INTEGER inow;
+    QueryPerformanceCounter(&inow);
+    return inow.QuadPart > s_iGrassBudgetEnd;
+}
+
+// Placement noise fixed per block, type and sample, so a block rebuilt at another density keeps a subset of blades.
+static inline UInt32 GrassHash(UInt32 a, UInt32 b, UInt32 c)
+{
+    UInt32 h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return h;
+}
+
+static inline float GrassHashNeg1To1(UInt32 a, UInt32 b, UInt32 c)
+{
+    return (float)(GrassHash(a, b, c) & 0xFFFFFF) * (2.0f / 16777215.0f) - 1.0f;
+}
+
+bool TESTerrainLODManager::QGrassPending()
+{
+    return s_bGrassPending;
+}
+
+// Far grass, one block: false when it is out of range, built at a density that fits, or left for a later frame.
+static bool FarGrassBlockWanted(long alSeed, const NiPoint3& arVertex, const NiPoint3& arCamera, SInt32 aiEvalUnits,
+    float afMaxRange, SInt32& arLevel)
+{
+    float fbx = arVertex.x - arCamera.x;
+    float fby = arVertex.y - arCamera.y;
+    float fBlockDist = sqrtf(fbx * fbx + fby * fby) - (float)aiEvalUnits * 1.4142f;
+    if (fBlockDist > afMaxRange || fBlockDist > s_fGrassCapDist)
+    {
+        TallGrassShaderProperty::RemoveFromTerrainChunk(alSeed);
+        return false;
+    }
+    arLevel = GrassDensityLevel(fBlockDist < 0.0f ? 0.0f : fBlockDist);
+    SInt32 iHave = TallGrassShaderProperty::QChunkLevel(alSeed);
+    if (iHave >= 0 && iHave <= arLevel && iHave >= arLevel - 1)
+        return false;   // built at a density that still fits
+    if (iHave < 0 && TallGrassShaderProperty::QIndexFull())
+    {
+        // The cap keeps the nearest blocks: the ones past this one go on the next update.
+        if (fBlockDist < s_fGrassCapDist)
+        {
+            s_fGrassCapDist = fBlockDist;
+            s_bGrassPending = true;
+        }
+        return false;
+    }
+    if (GrassBudgetSpent())
+    {
+        s_bGrassPending = true;
+        return false;
+    }
+    if (iHave >= 0)
+        TallGrassShaderProperty::RemoveFromTerrainChunk(alSeed);
+    s_fGrassDensityScale = GrassLevelScale(arLevel);
+    s_bGrassBuildIncomplete = false;
+    return true;
+}
+
+// The farthest grass distance: the loaded grid's half width less one block, so grass never ends at a grid edge.
+float TESTerrainLODManager::QGrassMaxDistance()
+{
+    extern SettingT<INISettingCollection> uGridsToLoad;
+    return (float)((uGridsToLoad.uValue.u >> 1) << 12) - 256.0f;
+}
+#endif
 
 // Grass placement helpers of TESTerrainLODManager::UpdateGrassForCell.
 extern SettingT<INISettingCollection> iGrassDensityEvalSize;
@@ -734,7 +853,11 @@ void TESTerrainLODManager::UpdateGrassForCell(TESObjectCELL* apCell, NiNode* apG
 #else
                         float fx = apCameraPosition.x - kOut.x;
                         float fy = apCameraPosition.y - kOut.y;
+#ifdef VIBLIVION
+                        if (!s_bFarGrass && fx * fx + fy * fy > 262144.0)   // far grass keeps blocks out of view
+#else
                         if (fx * fx + fy * fy > 262144.0)
+#endif
                         {
                             float fE = igrassEvalUnits;
                             float fRight = fE - apCameraPosition.x;
@@ -792,6 +915,11 @@ void TESTerrainLODManager::UpdateGrassForCell(TESObjectCELL* apCell, NiNode* apG
 #endif
                         blockstart.z = kOut.z;
                         long l = TallGrassShaderProperty::Hash_2DPosition(blockstart);
+#ifdef VIBLIVION
+                        SInt32 iLevel = 0;
+                        if (s_bFarGrass && !FarGrassBlockWanted(l, kOut, apCameraPosition, igrassEvalUnits, fMaxRange, iLevel))
+                            continue;
+#endif
 #endif
                         TESGrassAreaParam** pparam = pland->GetGrassParameters(igrassEvalSquared, vertIndex);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -821,6 +949,16 @@ void TESTerrainLODManager::UpdateGrassForCell(TESObjectCELL* apCell, NiNode* apG
                                 pparam[k]->pfDensity, fFadeRange, fMaxRange, uiWaterDistance, iwaterState, fCellWaterHeight,
                                 iminSlope, imaxSlope);
                         }
+#ifdef VIBLIVION
+                        if (s_bFarGrass)
+                        {
+                            s_fGrassDensityScale = 1.0f;
+                            if (s_bGrassBuildIncomplete)
+                                s_bGrassPending = true;   // retried once the grass models are loaded
+                            else
+                                TallGrassShaderProperty::SetChunkLevel(l, iCellX, iCellY, iLevel);
+                        }
+#endif
                     }
             }
             else
@@ -1045,6 +1183,98 @@ void TESTerrainLODManager::InitGrass()
     TESTerrainLODManager::bGrassInitialized = true;
 }
 
+#ifdef VIBLIVION
+// Cells that hold far grass, as (x << 32 | y): those that leave the range or the loaded grid lose it.
+static std::vector<unsigned long long> s_kGrassCells;
+
+static inline unsigned long long GrassCellKey(SInt32 aiX, SInt32 aiY)
+{
+    return ((unsigned long long)(UInt32)aiX << 32) | (UInt32)aiY;
+}
+
+// Drops all grass and the far grass bookkeeping: UpdateGrass rebuilds it.
+void TESTerrainLODManager::ResetFarGrass()
+{
+    TallGrassShaderProperty::RemoveAllGrass();
+    s_kGrassCells.clear();
+    s_fGrassCapDist = FLT_MAX;
+    s_bGrassPending = false;
+}
+
+// UpdateGrass for far grass: loaded cells in range nearest first, for the frame budget; cells left behind are cleared.
+void TESTerrainLODManager::UpdateFarGrass(NiPoint3 apCameraPosition, NiPoint3 apCameraDirection, float afStart, float afEnd,
+    float afUpdateAngle)
+{
+    float fMax = QGrassMaxDistance();
+    if (afEnd > fMax)
+        afEnd = fMax;
+    if (afStart > afEnd - 256.0f)
+        afStart = afEnd - 256.0f > 0.0f ? afEnd - 256.0f : 0.0f;
+    TallGrassShaderProperty::SetFadeParameters(0.0f, 0.0f, afStart, afEnd);
+    s_iGrassBudgetEnd = 0;
+    if (s_fGrassCapDist < afEnd && !TallGrassShaderProperty::QIndexFull(0.75f))
+        s_fGrassCapDist += 1024.0f;   // room again (the player moved on): let the cap distance grow back
+    if (TallGrassShaderProperty::bUseBackgroundLoading && fGrassBuildBudgetMS.uValue.f > 0.0f)
+    {
+        LARGE_INTEGER inow, ifreq;
+        QueryPerformanceCounter(&inow);
+        QueryPerformanceFrequency(&ifreq);
+        s_iGrassBudgetEnd = inow.QuadPart + (LONGLONG)((double)ifreq.QuadPart * fGrassBuildBudgetMS.uValue.f / 1000.0);
+        if (!s_iGrassBudgetEnd)
+            s_iGrassBudgetEnd = 1;
+    }
+    SInt32 iX = (SInt32)floorf(apCameraPosition.x * (1.0f / 4096.0f));
+    SInt32 iY = (SInt32)floorf(apCameraPosition.y * (1.0f / 4096.0f));
+    SInt32 iRange = (SInt32)(afEnd / 4096.0f) + 1;
+    struct CellDist
+    {
+        float fDist;
+        TESObjectCELL* pCell;
+    };
+    std::vector<CellDist> kCells;
+    for (SInt32 dx = -iRange; dx <= iRange; dx++)
+    {
+        for (SInt32 dy = -iRange; dy <= iRange; dy++)
+        {
+            TESObjectCELL* pcell = tes->GetGridCellCell(iX + dx, iY + dy);
+            if (!pcell)
+                continue;
+            // distance from the camera to the cell's square
+            float fx0 = (float)((iX + dx) << 12);
+            float fy0 = (float)((iY + dy) << 12);
+            float fdx = fx0 - apCameraPosition.x;
+            if (apCameraPosition.x - (fx0 + 4096.0f) > fdx)
+                fdx = apCameraPosition.x - (fx0 + 4096.0f);
+            float fdy = fy0 - apCameraPosition.y;
+            if (apCameraPosition.y - (fy0 + 4096.0f) > fdy)
+                fdy = apCameraPosition.y - (fy0 + 4096.0f);
+            fdx = fdx > 0.0f ? fdx : 0.0f;
+            fdy = fdy > 0.0f ? fdy : 0.0f;
+            float fDist = sqrtf(fdx * fdx + fdy * fdy);
+            if (fDist >= afEnd)
+                continue;
+            CellDist kEntry = {fDist, pcell};
+            kCells.push_back(kEntry);
+        }
+    }
+    std::sort(kCells.begin(), kCells.end(), [](const CellDist& a, const CellDist& b) { return a.fDist < b.fDist; });
+    std::vector<unsigned long long> kNow;
+    kNow.reserve(kCells.size());
+    for (size_t i = 0; i < kCells.size(); i++)
+    {
+        TESObjectCELL* pcell = kCells[i].pCell;
+        UpdateGrassForCell(pcell, pGrassNode, apCameraPosition, apCameraDirection, afStart, afEnd, afUpdateAngle);
+        kNow.push_back(GrassCellKey(pcell->GetDataX(), pcell->GetDataY()));
+    }
+    for (size_t i = 0; i < s_kGrassCells.size(); i++)
+    {
+        if (std::find(kNow.begin(), kNow.end(), s_kGrassCells[i]) == kNow.end())
+            TallGrassShaderProperty::RemoveFromCell((SInt32)(s_kGrassCells[i] >> 32), (SInt32)(UInt32)s_kGrassCells[i]);
+    }
+    s_kGrassCells.swap(kNow);
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004EBDA0 XB1.2.1 0x8222C780 PC1.2 0x004EBD70 PC1.1 0x004E1950 PC1.0 0x004E1B80 XB1.0 ?.
 void TESTerrainLODManager::UpdateGrass(NiPoint3 apCameraPosition, NiPoint3 apCameraDirection, float afUpdateAngle)
@@ -1070,6 +1300,17 @@ void TESTerrainLODManager::UpdateGrass(NiPoint3 apCameraPosition, NiPoint3 apCam
                     pbasenode->AttachChild(TESTerrainLODManager::pGrassNode, false);
                 }
             }
+#ifdef VIBLIVION
+            bool bFarGrass = FarGrassWanted();
+            if (bFarGrass != s_bFarGrass)
+                ResetFarGrass();   // grass is rebuilt by the other placement
+            s_bFarGrass = bFarGrass;
+            s_bGrassPending = false;
+            if (bFarGrass)
+                UpdateFarGrass(apCameraPosition, apCameraDirection, fStart, fEnd, afUpdateAngle);
+            else
+            {
+#endif
             TallGrassShaderProperty::SetFadeParameters(0.0f, 0.0f, fStart, fEnd);
             SInt32 iY;
             SInt32 iX;
@@ -1181,6 +1422,9 @@ void TESTerrainLODManager::UpdateGrass(NiPoint3 apCameraPosition, NiPoint3 apCam
                 else
                     TallGrassShaderProperty::RemoveFromCell(pcell->GetDataX(), pcell->GetDataY());
             }
+#ifdef VIBLIVION
+            }
+#endif
             if (bGrassPointLighting.uValue.b)
             {
                 bool bdidLock = false;
@@ -1222,7 +1466,12 @@ void TESTerrainLODManager::CreateGrass(SInt32 aiCellx, SInt32 aiCelly, SInt32 ai
             0x523);
 #endif
     if (!apLand->IsLoaded())
+    {
+#ifdef VIBLIVION
+        s_bGrassBuildIncomplete = true;
+#endif
         return;
+    }
     SInt32 iEval = TESObjectLAND::GetGrassEvalSize() << 8;
     float fEval = (float)iEval;
     UInt16 usCount = (UInt16)(SInt32)(fEval / apGrassParam->fPositionRange);
@@ -1267,12 +1516,33 @@ void TESTerrainLODManager::CreateGrass(SInt32 aiCellx, SInt32 aiCelly, SInt32 ai
                 fW11 = fW10 = 0.0f;
             float fW01 = fdensy > 0.01 ? (idensy < 2 ? apfDensity[(idensx + idensy * 3) + 3] : apfDensity[(idensx + idensy * 3)]) : 0.0f;
             float fdens = (fW10 * fdensx + fW00 * (1.0f - fdensx)) * (1.0f - fdensy) + ((1.0f - fdensx) * fW01 + fdensx * fW11) * fdensy;
+#ifdef VIBLIVION
+            UInt32 uiChance = fdens * s_fGrassDensityScale * 32768.0f;   // the scale stays 1 unless far grass is on
+            float fheight = 0.0f;
+            if (s_bFarGrass)
+            {
+                // Hashed, not random: a block rebuilt at another density keeps a subset of its blades.
+                UInt32 uiSample = ((UInt32)i << 16) | (UInt32)j;
+                if (!uiChance || (SInt32)(GrassHash((UInt32)aiSeed, apGrassParam->iGrassID, uiSample) & 0x7FFF) >= (SInt32)uiChance)
+                    continue;
+                pnewpos.x += GrassHashNeg1To1((UInt32)aiSeed, apGrassParam->iGrassID ^ 0x5bd1e995u, uiSample) * apGrassParam->fPositionRange;
+                pnewpos.y += GrassHashNeg1To1((UInt32)aiSeed, apGrassParam->iGrassID ^ 0x1b873593u, uiSample) * apGrassParam->fPositionRange;
+            }
+            else
+            {
+                if (!uiChance || RandomInt(0x7FFF) >= (SInt32)uiChance)
+                    continue;
+                pnewpos.x += RandomFloatNeg1To1() * apGrassParam->fPositionRange;
+                pnewpos.y += RandomFloatNeg1To1() * apGrassParam->fPositionRange;
+            }
+#else
             UInt32 uiChance = fdens * 32768.0f;
             if (!uiChance || RandomInt(0x7FFF) >= (SInt32)uiChance)
                 continue;
             float fheight = 0.0f;
             pnewpos.x += RandomFloatNeg1To1() * apGrassParam->fPositionRange;
             pnewpos.y += RandomFloatNeg1To1() * apGrassParam->fPositionRange;
+#endif
             pnewpos.x = FloatFloor(pnewpos.x);
             pnewpos.y = FloatFloor(pnewpos.y);
             pnewpos.z = 0.0f;
@@ -1348,8 +1618,14 @@ void TESTerrainLODManager::CreateGrass(SInt32 aiCellx, SInt32 aiCelly, SInt32 ai
         }
     }
     if ((UInt16)uiPlaced > 0)
+    {
         TallGrassShaderProperty::AddGrass(aiSeed, aiCellx, aiCelly, apGrassNode, apGrassParam, TESTerrainLODManager::pLowpositions,
             TESTerrainLODManager::pLowcolors, (UInt16)uiPlaced);
+#ifdef VIBLIVION
+        if (!TallGrassShaderProperty::ContainsChunk(apGrassParam->iGrassID, aiSeed))
+            s_bGrassBuildIncomplete = true;   // its model is still loading
+#endif
+    }
 }
 
 // Name src: OR PDB.

@@ -12,6 +12,9 @@
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESWorldSpace.h"
+#ifdef VIBLIVION
+#include "FarDetail.h"
+#endif
 #include "TESShared/TESObject.h"
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
 #include "BSShared/BSArchive.h"
@@ -332,6 +335,29 @@ void GridDistantArray::SetLocalDLODCellsCulled(bool abCulled)
     } while (++uiX < uiEnd);
 }
 
+#ifdef VIBLIVION
+void RemoveCachedTerrainChunk(UInt32 uiKey);
+void GridDistantArray::HideCellLOD(SInt32 aiX, SInt32 aiY, bool abTrees)
+{
+    if (!pGridDistantA)
+        return;
+    UInt32 uiCount = iDimension * iDimension;
+    for (UInt32 i = 0; i < uiCount; i++)
+    {
+        GridDistant* pItem = &pGridDistantA[i];
+        if (pItem->iX != aiX || pItem->iY != aiY)
+            continue;
+        if (pItem->spNode)
+            pItem->spNode->m_uFlags |= 1;
+        if (!abTrees)
+            return;
+        RemoveCachedTerrainChunk(TESWorldSpace::GetKeyForCellCoord((UInt16)aiX, (UInt16)aiY));
+        pItem->bHasTrees = 0;
+        return;
+    }
+}
+#endif
+
 // GLOBAL PC1.2.1 0x00B06AA8 XB1.2.1 ? PC1.2 0x00B06AA8 PC1.1 0x00AEF240 PC1.0 0x00AD8510 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> uGridDistantTreeRangeCity;
 extern SettingT<INISettingCollection> bDisplayLODBuildings;
@@ -418,15 +444,29 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
         {
             SInt32 iDX = idistantareadim - x;
             GridDistant* pItem = &pGridDistantA[y * iDimension + x];
+#ifdef VIBLIVION
+            // A cell the far detail ring shows at full detail counts as a loaded one; one past tree range keeps LOD trees.
+            bool bLocal = !IsGridCoordDistant(y, x) || FarDetail::IsCellShown(pItem->iX, pItem->iY);
+            bool bLODObjectsHidden = !bLocal && FarDetail::IsCellObjectsShown(pItem->iX, pItem->iY);
+            if (bLocal && pItem->bAttached)
+#else
             if (!IsGridCoordDistant(y, x) && pItem->bAttached)
+#endif
             {
                 if (pItem->spNode)
                     pItem->spNode->m_uFlags |= 1;
                 UnloadGridDistant(pItem);
                 continue;
             }
+#ifdef VIBLIVION
+            if (pItem->spNode && bLODObjectsHidden)
+                pItem->spNode->m_uFlags |= 1;
+            else if (pItem->spNode)
+                pItem->spNode->m_uFlags &= ~1;
+#else
             if (pItem->spNode)
                 pItem->spNode->m_uFlags &= ~1;
+#endif
             bool bIn = IsGridCoordWithinTreeRange(y, x);
             UInt32 eType;
             if (pItem->spNode)
@@ -481,15 +521,30 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
                 else if (!bDisplayLODTrees.uValue.b)
                     eType = 2;
             }
+#ifdef VIBLIVION
+            if (bLocal && eType == 1)
+#else
             if (y >= uGridDistantCount.uValue.u && y < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && x >= uGridDistantCount.uValue.u
                 && x < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && eType == 1)
+#endif
                 continue;
             if (!pItem->spNode)
                 pItem->spNode = new NiNode(0);
+#ifdef VIBLIVION
+            if (bLODObjectsHidden)
+                pItem->spNode->m_uFlags |= 1;
             else
                 pItem->spNode->m_uFlags &= ~1;
+#else
+            else
+                pItem->spNode->m_uFlags &= ~1;
+#endif
+#ifdef VIBLIVION
+            if (bLocal)
+#else
             if (y >= uGridDistantCount.uValue.u && y < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u && x >= uGridDistantCount.uValue.u
                 && x < uGridsToLoad.uValue.u + uGridDistantCount.uValue.u)
+#endif
             {
                 pItem->spNode->m_uFlags |= 1;
                 eType = 2;

@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectCELL.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef VIBLIVION
+#include "FarDetail.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionFilter.h"
@@ -3555,6 +3558,9 @@ float GetDistanceBetweenPoints(float afX1, float afY1, float afX2, float afY2)
 // FUNCTION PC1.2.1 0x004D63A0 XB1.2.1 0x8220C978 PC1.2 0x004D6410 PC1.1 0x004CC9B0 PC1.0 0x004CCB40 XB1.0 ?.
 void TESObjectCELL::AttachToWorld(NiNode* apRoot)
 {
+#ifdef VIBLIVION
+    FarDetail::ReleaseCell(this);   // out of the far detail ring, as the buffer had it
+#endif
     NiNode* proot = Load3D();
     SetState((CELL_STATE)5);
     apRoot->AttachChild(proot, true);
@@ -3933,6 +3939,20 @@ void TESObjectCELL::UpdateTrees()
     }
     TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
 }
+
+#ifdef VIBLIVION
+void TESObjectCELL::SetTreesCulled(bool abCulled)
+{
+    TESObjectCELL::CellRefObjectThreadLock.LockEnter(this);
+    for (BSSimpleList<TESObjectREFR*>* pNode = &listReferences; pNode; pNode = pNode->m_pkNext)
+    {
+        TESObjectREFR* pRef = pNode->m_item;
+        if (pRef && !pRef->HasTemp3D() && pRef->GetObjectReference()->GetFormType() == TREE_ID && pRef->Get3D())
+            pRef->Get3D()->SetAppCulled(abCulled);
+    }
+    TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
+}
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004CFF80 XB1.2.1 ? PC1.2 0x004CFFD0 PC1.1 0x004CBAC0 PC1.0 0x004CBC10 XB1.0 ?.
