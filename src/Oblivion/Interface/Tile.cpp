@@ -1346,6 +1346,10 @@ void Tile::Value::OnChange()
                 pRoot = pRoot->pPrevAction;
             if (pRoot->uValue.pValue->xString.CompareI(xString.m_data))
             {
+#ifdef VIBLIVION
+                if (pRoot->uValue.pValue->xString.m_data)
+                    RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
                 pRoot->uValue.pValue->xString = xString;
                 pRoot->uValue.pValue->fValue = 0.0f;
                 if (pRoot->uValue.pValue->pParent->GetType() == 0x387)
@@ -3737,6 +3741,10 @@ void Tile::Value::DoAll(bool abForceChange)
                 if (iIndex == 0xFE6 && pParent->GetType() == 0x386
                     && xString != psource_value->xString)
                     pParent->bfNeedsUpdate |= 0x20;
+#ifdef VIBLIVION
+                if (xString.m_data && xString != psource_value->xString)
+                    RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
                 xString = psource_value->xString;
                 fValue = fval;
             }
@@ -3834,7 +3842,13 @@ void Tile::Value::DoAll(bool abForceChange)
         xstack.RemoveHead();
     }
     if (((Action*)pActions)->pNextAction && iIndex == 0xFDE && fValue != fwas)
+    {
+#ifdef VIBLIVION
+        if (xString.m_data)
+            RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
         xString.SPrintF("%i", (SInt32)fValue);
+    }
     if (fValue != fwas || IsString() || abForceChange)
     {
         OnChange();

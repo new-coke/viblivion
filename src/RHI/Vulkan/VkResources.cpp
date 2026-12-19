@@ -2215,18 +2215,26 @@ VkShaderModule VulkanDevice::TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask
         if (!bCreated)
             hNew = hNoClip;
     }
+    if (bCreated)
+        PrecompileShaderLibrary(hNew, false);  // unpublished, so nothing can destroy it; else the first draw builds it
     std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
     auto s = m_kNoClipSerial.find(hNoClip);
     if (s == m_kNoClipSerial.end() || s->second != uiSerial)
     {
         // the no-clip module died meanwhile (its handle may already be another's)
         if (bCreated)
+        {
+            DropShaderLibrary(hNew);
             vkDestroyShaderModule(m_hDevice, hNew, 0);
+        }
         return hNoClip;
     }
     auto r = m_kTrimOf.emplace(std::make_pair(hNoClip, uiPsMask), hNew);
     if (!r.second && bCreated)
+    {
+        DropShaderLibrary(hNew);
         vkDestroyShaderModule(m_hDevice, hNew, 0);
+    }
     return r.first->second;
 }
 
@@ -2372,6 +2380,7 @@ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
     if (CompileModule(kGlsl, m.pixel, acName, m, bCount))
     {
         PrecompileShaderLibrary(m.module, m.pixel);
+        PrecompileShaderLibrary(m.moduleNoClip, false);  // what draws use with clip planes off
         RegisterModule(m, true);
     }
 }

@@ -370,7 +370,7 @@ Limits GetConfiguredLimits();
 
 // Asks the device to write the next presented frame (the back buffer just before Present) to a PNG/BMP file.
 void RequestScreenshot(const char* pPath);
-// Backends: returns the pending screenshot path and clears the request, or 0.
+// Backends, at the engine's Present call: returns the pending screenshot path and clears the request, or 0.
 const char* TakeScreenshotRequest();
 
 // Vsync in every window mode (D3D9 presented windowed immediately): 1 on, 0 off, -1 the device parameters.

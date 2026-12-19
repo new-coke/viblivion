@@ -997,6 +997,7 @@ public:
     VkPipeline CreateLibrary(const PipelineKey& k, VkGraphicsPipelineLibraryFlagsEXT eParts);
     VkPipeline GetLibrary(PipelineMap& kMap, const PipelineKey& kPart, VkGraphicsPipelineLibraryFlagsEXT eParts);
     void PrecompileShaderLibrary(VkShaderModule hModule, bool bPixel);
+    void DropShaderLibrary(VkShaderModule hModule);  // a vertex module destroyed before any pipeline used it
     void PurgeModule(VkShaderModule hModule);
     void OptimizerThread();
     // Pipeline manifest and start-up prewarm (VkPrewarm.cpp).
@@ -1170,7 +1171,9 @@ public:
     int64_t m_iWorkerIdleTicks = 0;  // worker: waiting for the stream since the last present
     uint64_t m_uiWorkerCpuNs = 0;  // worker: thread CPU time at the last present
     uint64_t m_uiMainCpuNs = 0;  // main: thread CPU time at the last Present call
+    uintptr_t m_uMainPresentKey = 0;  // main: the thread that made it (CPU times are per thread)
     int64_t m_iMainPresentTicks = 0, m_iMainThrottleLast = 0;  // main: last Present call and its throttle wait
+    std::string m_kShotPath;  // worker: the screenshot this present writes
     Limits m_kLimits = {};
     VkDeviceSize m_uiRingSize = 32ull << 20;
     bool m_bBC = true;  // BCn sampling supported (Mali has none: those textures need an offline transcode)

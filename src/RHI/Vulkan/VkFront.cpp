@@ -917,6 +917,11 @@ HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HW
     MainFrame kMain;
     int64_t tNow = Ticks();
     uint64_t uiCpu = ThreadCpuNs();
+    if (ThreadKey() != m_uMainPresentKey)  // the render thread took over or handed back: no baseline
+    {
+        m_uMainPresentKey = ThreadKey();
+        m_uiMainCpuNs = 0;
+    }
     kMain.frameTicks = m_iMainPresentTicks ? tNow - m_iMainPresentTicks : 0;
     kMain.throttleTicks = m_iMainThrottleLast;
     kMain.cpuNs = m_uiMainCpuNs && uiCpu > m_uiMainCpuNs ? uiCpu - m_uiMainCpuNs : 0;
@@ -927,8 +932,12 @@ HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HW
     m_uiApiStateCalls = m_uiApiDedupe = 0;
     m_iApiTicks = 0;
     uint64_t uiFrame = m_uiApiFrame;
+    // Taken here: on the worker, a frame queued before the request would write it.
+    const char* pShot = TakeScreenshotRequest();
+    std::string kShot = pShot ? pShot : "";
     Emit([=]() {
         W_FrameCounters(uiCalls, uiDedupe, iTicks, uiFrame, kMain);
+        m_kShotPath = kShot;
         W_Present(0, 0, 0, 0);
         {
             std::lock_guard<std::mutex> kLock(m_kCsMutex);  // else the waiter can miss the wake-up

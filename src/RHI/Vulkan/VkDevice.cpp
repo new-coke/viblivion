@@ -1839,10 +1839,11 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     EndRendering();
     MergePrewarmed();
     SwapInOptimizedPipelines();
-    if (const char* pShot = TakeScreenshotRequest())
+    if (!m_kShotPath.empty())
     {
-        HRESULT hr = SaveSurfaceToFile(pShot, m_pBackBuffer);
-        Log("RHI: screenshot %s: %s (0x%08X)", pShot, SUCCEEDED(hr) ? "written" : "FAILED", (unsigned)hr);
+        HRESULT hr = SaveSurfaceToFile(m_kShotPath.c_str(), m_pBackBuffer);
+        Log("RHI: screenshot %s: %s (0x%08X)", m_kShotPath.c_str(), SUCCEEDED(hr) ? "written" : "FAILED", (unsigned)hr);
+        m_kShotPath.clear();
     }
     uint32_t w = 0, h = 0;
     bool bVisible = platform::GetWindowClientSize(m_hWnd, w, h);

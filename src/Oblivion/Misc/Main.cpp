@@ -971,7 +971,7 @@ static DWORD WINAPI RtWatchdogMain(LPVOID)
         }
         unsigned uiNow = g_uiRtProgress.load();
         int iWait = g_iRtMainWaitOn.load();
-        if (uiNow != uiLast || !iWait)
+        if (uiNow != uiLast || !iWait || IsDebuggerPresent())   // stepping through the render thread is no hang
         {
             uiLast = uiNow;
             iStill = 0;
