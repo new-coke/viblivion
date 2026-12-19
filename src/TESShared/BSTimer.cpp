@@ -47,15 +47,32 @@ void BSTimer::Init(UInt32 aiTime)
     fDelta = 0.0f;
     iLastTime = 0;
     iFirstTime = aiTime;
+#ifdef VIBLIVION
+    fDisplayDelta = 0.0f;
+    iDisplayLastTime = 0;
+    uiSimTickCount = 0;
+    fSimTickStepMs = 1000.0f / 60.0f;
+    bInSimTicks = false;
+#endif
 }
 
 #ifdef VIBLIVION
-// Update(GetTickCount()) with the frame delta from QueryPerformanceCounter. GetTickCount steps every ~15.6 ms,
-// so above ~64 fps most frames read 0 ms, were forced to 1 ms (game time ran fast) and every 3rd-4th got a full tick.
+static UInt32 s_uiMonotonicSimTimeMs = 0;
+
+// Update() with frame delta and monotonic millisecond clock driven by QueryPerformanceCounter. GetTickCount() steps
+// every ~15.6 ms, causing stair-stepped timestamps above 64 FPS; accumulating QPC milliseconds keeps GetTime() smooth
+// at any refresh rate and lets BeginSimTicks/SetSimTickIndex distribute multi-tick catch-up steps evenly in time.
 void BSTimer::UpdateHiRes()
 {
     static LARGE_INTEGER s_kFreq;
     static LARGE_INTEGER s_kLast;
+    static UInt32 s_uiHiResClockMs;
+    static double s_dHiResClockRemMs;
+    static bool s_bHiResClockInit;
+    static UInt32 s_uiHiResFaceGenMs;
+    static float s_fHiResFaceGenRem;
+    static bool s_bHiResFaceGenInit;
+
     LARGE_INTEGER know;
     QueryPerformanceCounter(&know);
     if (!s_kFreq.QuadPart)
@@ -67,8 +84,20 @@ void BSTimer::UpdateHiRes()
     s_kLast = know;
 
     UInt32 iscaleTime = GetTickCount() - iFirstTime;
-    iLastFaceGenTime = iCurrentFaceGenTime;
-    iCurrentFaceGenTime = iscaleTime;
+    if (!s_bHiResClockInit)
+    {
+        s_uiHiResClockMs = iscaleTime;
+        s_dHiResClockRemMs = 0.0;
+        s_uiMonotonicSimTimeMs = iscaleTime;
+        s_bHiResClockInit = true;
+    }
+    if (!s_bHiResFaceGenInit)
+    {
+        s_uiHiResFaceGenMs = iscaleTime;
+        iLastFaceGenTime = iscaleTime;
+        iCurrentFaceGenTime = iscaleTime;
+        s_bHiResFaceGenInit = true;
+    }
     if (QEnabled())
     {
         if (fClamp != 0.0f)
@@ -76,7 +105,8 @@ void BSTimer::UpdateHiRes()
             float fTotal = fClampRemainder + fClamp;
             UInt32 iclampTicks = (UInt32)fTotal;
             fClampRemainder = fTotal - (float)iclampTicks;
-            iscaleTime = iLastTime + iclampTicks;
+            s_uiHiResClockMs = iLastTime + iclampTicks;
+            iscaleTime = s_uiHiResClockMs;
             fDelta = fClamp * 0.001f;
         }
         else
@@ -86,12 +116,61 @@ void BSTimer::UpdateHiRes()
             else if (dseconds > 0.166)
                 dseconds = 0.166;
             fDelta = (float)dseconds;
+            s_dHiResClockRemMs += dseconds * 1000.0;
+            const UInt32 uiElapsedMs = (UInt32)s_dHiResClockRemMs;
+            s_dHiResClockRemMs -= (double)uiElapsedMs;
+            s_uiHiResClockMs += uiElapsedMs;
+            iscaleTime = s_uiHiResClockMs;
         }
+        if (iscaleTime < s_uiMonotonicSimTimeMs)
+            iscaleTime = s_uiMonotonicSimTimeMs;
         iLastTime = iscaleTime;
         fDelta = fDelta * fGlobalTimeMultiplier.uValue.f;
     }
     else
         fDelta = 0.0f;
+    fDisplayDelta = fDelta;
+    iDisplayLastTime = iLastTime;
+    s_fHiResFaceGenRem += fDelta * 1000.0f;
+    UInt32 uiFaceStep = (UInt32)s_fHiResFaceGenRem;
+    s_fHiResFaceGenRem -= (float)uiFaceStep;
+    iLastFaceGenTime = s_uiHiResFaceGenMs;
+    s_uiHiResFaceGenMs += uiFaceStep;
+    iCurrentFaceGenTime = s_uiHiResFaceGenMs;
+}
+
+void BSTimer::BeginSimTicks(UInt32 auiTickCount, float afFixedStep)
+{
+    iDisplayLastTime = iLastTime;
+    uiSimTickCount = auiTickCount;
+    fSimTickStepMs = (afFixedStep > 0.0f ? afFixedStep : (1.0f / 60.0f)) * 1000.0f;
+    bInSimTicks = auiTickCount > 0;
+}
+
+void BSTimer::SetSimTickIndex(UInt32 auiTickIndex)
+{
+    if (!bInSimTicks || uiSimTickCount == 0)
+        return;
+    const UInt32 uiRemainingAfter = (auiTickIndex + 1u < uiSimTickCount) ? (uiSimTickCount - 1u - auiTickIndex) : 0u;
+    const UInt32 uiBackMs = (UInt32)((double)uiRemainingAfter * (double)fSimTickStepMs + 0.5);
+    UInt32 uiTickMs = (iDisplayLastTime > uiBackMs) ? (iDisplayLastTime - uiBackMs) : 0u;
+    if (uiTickMs < s_uiMonotonicSimTimeMs)
+        uiTickMs = s_uiMonotonicSimTimeMs;
+    s_uiMonotonicSimTimeMs = uiTickMs;
+    iLastTime = uiTickMs;
+}
+
+void BSTimer::EndSimTicks()
+{
+    if (!bInSimTicks)
+        return;
+    bInSimTicks = false;
+    uiSimTickCount = 0;
+    if (iDisplayLastTime < s_uiMonotonicSimTimeMs)
+        iDisplayLastTime = s_uiMonotonicSimTimeMs;
+    else
+        s_uiMonotonicSimTimeMs = iDisplayLastTime;
+    iLastTime = iDisplayLastTime;
 }
 #endif
 
@@ -128,6 +207,10 @@ void BSTimer::Update(UInt32 aiTime)
     }
     else
         fDelta = 0.0f;
+#ifdef VIBLIVION
+    fDisplayDelta = fDelta;
+    iDisplayLastTime = iLastTime;
+#endif
 }
 
 // Main game timer.

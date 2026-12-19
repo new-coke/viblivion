@@ -1881,6 +1881,9 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     sprintf(pmessage, "LoadGame took %.2f seconds\n", (float)(GetTickCount() - iloadStartTime) / 1000.0);
 #endif
     Repro::OnWorldReplaced();
+#ifdef VIBLIVION
+    bhkWorld::NotifyWorldReplaced();
+#endif
     return true;
 }
 

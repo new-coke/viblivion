@@ -142,6 +142,11 @@ public:
     static void Destroy();
     static void ClearCanopyShadow();
     static void Update(class NiCamera* apCamera, bool abMenuMode);
+#ifdef VIBLIVION
+    // Syncs CSpeedTreeRT's camera position and look direction to the presented world camera during DrawWorld so
+    // SpeedTree leaf cards and distant billboards track 0 ms sub-tick mouse look and restore afterward.
+    static void SyncCamera(class NiCamera* apCamera);
+#endif
 protected:
     void UpdateWindMatrices();
 public:

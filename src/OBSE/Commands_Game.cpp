@@ -293,7 +293,13 @@ static bool Cmd_GetGameRestarted_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetFPS_Execute(COMMAND_ARGS)
 {
+#ifdef VIBLIVION
+	// Read the real display frame delta preserved by UpdateHiRes() rather than the fixed 1/60 s simulation tick step
+	// that Main::OnIdle places in appTimer.fDelta while running scripts.
+	float frameTime = appTimer.GetDisplaySeconds();
+#else
 	float frameTime = appTimer.GetSeconds();
+#endif
 
 	// clamp to prevent weird behavior
 	const float	kFPSCap = 10000.0f;	// 10K FPS ought to be enough for anybody

@@ -187,7 +187,16 @@ UInt32 ParticleShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstan
         NiD3DTextureStage* pStage = spParticlePass->m_kStages.GetAt(0);
         ((NiD3DTextureStage*)pStage)->SetTexture((NiTexture*)(NiRefObject*)pParticle->spBaseTexture);
         pStage->SetClampMode(NiTexturingProperty::WRAP_S_WRAP_T);
+#ifdef VIBLIVION
+        // Evaluate shader particles on the causal presentation timeline t = T_{n-1} + alpha * dT (fTimerOffset <= 0),
+        // clamped >= 0 so newly started effects never see a negative elapsed timer.
+        float fShaderTime = pParticle->fTimer + fTimerOffset;
+        if (fShaderTime < 0.0f)
+            fShaderTime = 0.0f;
+        fVars[0] = fShaderTime;
+#else
         fVars[0] = pParticle->fTimer;
+#endif
         fVars[1] = pParticle->fLifetime;
         fVars[2] = pParticle->fNormalSpeed;
         fVars[3] = pParticle->fNormalAcceleration;

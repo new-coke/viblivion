@@ -23,8 +23,14 @@ public:
     // Name src: OR PDB
     void Update();
 #ifdef VIBLIVION
-    // Update() timed by QueryPerformanceCounter, not 15.6 ms GetTickCount. GetTime() still uses GetTickCount.
+    // Update() timed by QueryPerformanceCounter instead of 15.6 ms GetTickCount. Preserves the real display frame
+    // delta in GetDisplaySeconds() while simulation ticks override fDelta to 1/60 s, and steps GetTime() monotonically
+    // across multi-tick (< 60 FPS) catch-up loops so ms-timed animations and effects never see 0 ms intra-frame deltas.
     void UpdateHiRes();
+    float GetDisplaySeconds() const { return fDisplayDelta; }
+    void BeginSimTicks(UInt32 auiTickCount, float afFixedStep);
+    void SetSimTickIndex(UInt32 auiTickIndex);
+    void EndSimTicks();
 #endif
     // iFPSClamp (Main.cpp InitTES) and Repro.cpp (@fps).
     void SetClampMs(float afMs) { fClamp = afMs; }
@@ -73,6 +79,13 @@ public:  // read directly by the frame loop callers
 protected:
     UInt32 iLastTime;                   // 10. Name src: OR PDB
     UInt32 iFirstTime;              // 14 Name src: OR PDB. Name src: OR PDB
+#ifdef VIBLIVION
+    float fDisplayDelta;
+    UInt32 iDisplayLastTime;
+    UInt32 uiSimTickCount;
+    float fSimTickStepMs;
+    bool bInSimTicks;
+#endif
 };
 
 extern BSTimer appTimer;

@@ -482,6 +482,24 @@ void BSTreeManager::Update(NiCamera* apCamera, bool abMenuMode)
         g_fCanopyShadowGrassMult = 0.0f;
 }
 
+#ifdef VIBLIVION
+void BSTreeManager::SyncCamera(NiCamera* apCamera)
+{
+    if (!apCamera)
+        return;
+    float fCamLoc[3];
+    float fCamDir[3];
+    const NiTransform& kWorld = apCamera->GetWorldTransform();
+    fCamLoc[0] = kWorld.m_Translate.x;
+    fCamLoc[1] = kWorld.m_Translate.y;
+    fCamLoc[2] = kWorld.m_Translate.z;
+    fCamDir[0] = -kWorld.m_Rotate.GetEntry(0, 0);
+    fCamDir[1] = -kWorld.m_Rotate.GetEntry(1, 0);
+    fCamDir[2] = -kWorld.m_Rotate.GetEntry(2, 0);
+    CSpeedTreeRT::SetCamera(fCamLoc, fCamDir);
+}
+#endif
+
 // Reapplies the tree LOD distance limits to every cached tree model.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0055FCB0 XB1.2.1 ? PC1.2 0x0055FC40 PC1.1 0x00553350 PC1.0 0x00553940 XB1.0 ?.

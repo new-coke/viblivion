@@ -611,6 +611,135 @@ static bool bAttenuationInitialized = GetAttenuationSettings();
 #include "TESShared/GlobalFunc.h"
 #include "Oblivion/Interface/Menus/LoadingMenu.h"
 
+#ifdef VIBLIVION
+namespace
+{
+struct LightInterpEntry
+{
+    NiPointer<NiPointLight> spLight;
+    float fPrevDimmer;
+    float fCurrDimmer;
+    NiPoint3 kPrevLocalT;
+    NiPoint3 kCurrLocalT;
+    bool bMoved;
+};
+
+struct SavedLightState
+{
+    NiPointer<NiPointLight> spLight;
+    float fOrigDimmer;
+    NiPoint3 kOrigLocalT;
+    bool bRestorePos;
+};
+
+bool g_bLightNoting = false;
+std::vector<LightInterpEntry> g_kNotedLights;
+std::vector<SavedLightState> g_kSavedLights;
+
+void NoteAnimatedLight(NiPointLight* apLight, float afPrevDimmer, const NiPoint3& arPrevT, bool abMoved)
+{
+    if (!g_bLightNoting || !apLight)
+        return;
+    const float fCurrDimmer = apLight->GetDimmer();
+    const NiPoint3 kCurrT = apLight->GetLocalTransform().m_Translate;
+    for (size_t i = 0; i < g_kNotedLights.size(); ++i)
+    {
+        if (g_kNotedLights[i].spLight == apLight)
+        {
+            g_kNotedLights[i].fCurrDimmer = fCurrDimmer;
+            g_kNotedLights[i].kCurrLocalT = kCurrT;
+            g_kNotedLights[i].bMoved = g_kNotedLights[i].bMoved || abMoved;
+            return;
+        }
+    }
+    LightInterpEntry kEntry;
+    kEntry.spLight = apLight;
+    kEntry.fPrevDimmer = afPrevDimmer;
+    kEntry.fCurrDimmer = fCurrDimmer;
+    kEntry.kPrevLocalT = arPrevT;
+    kEntry.kCurrLocalT = kCurrT;
+    kEntry.bMoved = abMoved;
+    g_kNotedLights.push_back(kEntry);
+}
+}  // namespace
+
+void LightFrameInterp::BeginSingleTick()
+{
+    g_kNotedLights.clear();
+    g_bLightNoting = true;
+}
+
+void LightFrameInterp::EndSingleTick()
+{
+    g_bLightNoting = false;
+}
+
+void LightFrameInterp::Reset()
+{
+    g_bLightNoting = false;
+    g_kNotedLights.clear();
+    g_kSavedLights.clear();
+}
+
+LightFrameInterp::ScopedPresentation::ScopedPresentation(bool abEnable, float afAlpha) : m_bActive(false)
+{
+    if (!abEnable || g_kNotedLights.empty())
+        return;
+    if (afAlpha < 0.0f)
+        afAlpha = 0.0f;
+    else if (afAlpha > 1.0f)
+        afAlpha = 1.0f;
+    if (!(afAlpha < 1.0f - 1e-5f))
+        return;
+
+    m_bActive = true;
+    g_kSavedLights.clear();
+    g_kSavedLights.reserve(g_kNotedLights.size());
+    for (size_t i = 0; i < g_kNotedLights.size(); ++i)
+    {
+        const LightInterpEntry& rEntry = g_kNotedLights[i];
+        NiPointLight* pLight = rEntry.spLight;
+        if (!pLight || pLight->GetRefCount() <= 1)
+            continue;
+
+        SavedLightState kSaved;
+        kSaved.spLight = pLight;
+        kSaved.fOrigDimmer = pLight->GetDimmer();
+        kSaved.kOrigLocalT = pLight->GetLocalTransform().m_Translate;
+        kSaved.bRestorePos = rEntry.bMoved;
+        g_kSavedLights.push_back(kSaved);
+
+        pLight->SetDimmer(rEntry.fPrevDimmer + (rEntry.fCurrDimmer - rEntry.fPrevDimmer) * afAlpha);
+        if (rEntry.bMoved)
+        {
+            pLight->SetTranslate(rEntry.kPrevLocalT + (rEntry.kCurrLocalT - rEntry.kPrevLocalT) * afAlpha);
+            pLight->Update(0.0f, true);
+        }
+    }
+}
+
+LightFrameInterp::ScopedPresentation::~ScopedPresentation()
+{
+    if (!m_bActive)
+        return;
+    for (size_t i = g_kSavedLights.size(); i > 0; --i)
+    {
+        const SavedLightState& rSaved = g_kSavedLights[i - 1];
+        NiPointLight* pLight = rSaved.spLight;
+        if (!pLight)
+            continue;
+        pLight->SetDimmer(rSaved.fOrigDimmer);
+        if (rSaved.bRestorePos)
+        {
+            pLight->SetTranslate(rSaved.kOrigLocalT);
+            pLight->Update(0.0f, true);
+        }
+    }
+    g_kSavedLights.clear();
+    m_bActive = false;
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004B1A50 XB1.2.1 0x821E2680 PC1.2 0x004B17B0 PC1.1 0x004A98F0 PC1.0 0x004A9AE0 XB1.0 ?.
 bool TESObjectLIGH::Update(NiPointer<NiPointLight> spLight, float* wantDimmer, ExtraTimeLeft* pExtra)
@@ -618,6 +747,12 @@ bool TESObjectLIGH::Update(NiPointer<NiPointLight> spLight, float* wantDimmer, E
     NiPointLight* ppointLight = spLight;
     bool killTheLight = false;
     UInt32 uiFlags = this->data.flags;
+#ifdef VIBLIVION
+    const float fPrevLightDimmer = ppointLight ? ppointLight->GetDimmer() : 0.0f;
+    const NiPoint3 kPrevLightLocalT = ppointLight ? ppointLight->GetLocalTransform().m_Translate : NiPoint3::ZERO;
+    bool bLightUpdated = false;
+    bool bLightMoved = false;
+#endif
     if (!(uiFlags & (LF_FLICKER | LF_FLICKER_SLOW)))
     {
         if ((uiFlags & LF_PULSE) || (uiFlags & LF_PULSE_SLOW) || (pExtra && pExtra->fTime == 0.0f))
@@ -633,6 +768,9 @@ bool TESObjectLIGH::Update(NiPointer<NiPointLight> spLight, float* wantDimmer, E
                 dimmer = dimmer - fScale * fStep;
             ppointLight->m_uiRevID++;
             ppointLight->m_fDimmer = dimmer;
+#ifdef VIBLIVION
+            bLightUpdated = true;
+#endif
             if (fabs(dimmer - *wantDimmer) < fStep)
             {
                 if (pExtra && pExtra->fTime == 0.0f)
@@ -707,7 +845,15 @@ bool TESObjectLIGH::Update(NiPointer<NiPointLight> spLight, float* wantDimmer, E
         float fDim = (float)((fValue * 0.4f + 0.6f) * fFade);
         ppointLight->m_uiRevID++;
         ppointLight->m_fDimmer = fDim;
+#ifdef VIBLIVION
+        bLightUpdated = true;
+        bLightMoved = true;
+#endif
     }
+#ifdef VIBLIVION
+    if (bLightUpdated && !killTheLight)
+        NoteAnimatedLight(ppointLight, fPrevLightDimmer, kPrevLightLocalT, bLightMoved);
+#endif
     return killTheLight;
 }
 

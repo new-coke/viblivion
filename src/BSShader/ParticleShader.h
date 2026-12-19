@@ -112,6 +112,13 @@ public:
 public:
     // GLOBAL PC1.2.1 0x00B2D80C XB1.2.1 0x82A50C78 PC1.2 0x00B286BC PC1.1 0x00AE7B38 PC1.0 0x00AD2528 XB1.0 ?. Name src: FNV PDB
     static float fFOVAdjust;
+#ifdef VIBLIVION
+    // Causal sub-tick presentation state set by ScopedVisualClock: fTimerOffset <= 0 back-steps shader particle
+    // timers from T_n to T_{n-1} + alpha * dT so GPU shader particles align with interpolated meshes, and
+    // fInterpAlpha in [0, 1] drives causal lerp(prev, curr, alpha) on effect membranes and lightning bolts.
+    static float fTimerOffset;
+    static float fInterpAlpha;
+#endif
 public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 0x007E2D60 XB1.2.1 0x826FE328 PC1.2 0x007F1D90 PC1.1 0x00886FE0 PC1.0 0x00888B20 XB1.0 ?.

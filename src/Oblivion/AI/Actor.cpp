@@ -11360,16 +11360,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
     fdamage = fresistance * fdamage;
     if (fdamage > 0.0f)
     {
-#ifdef VIBLIVION
-        const float fRefTrapStep = 1.0f / 60.0f;
-        const bool bUseHavokTrapStep = bhkWorld::QDeltaTime() > 0.0f
-            && (bhkWorld::bFixedStepInterp || (appTimer.GetSeconds() > 0.0f && fRefTrapStep - appTimer.GetSeconds() > 1e-3f));
-        if (bcontinuous)
-            fdamage = (bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds()) * fvelScale * fdamage;
-#else
         if (bcontinuous)
             fdamage = appTimer.GetSeconds() * fvelScale * fdamage;
-#endif
         DoDamage(fdamage, 0.0f, 0);
         float half = GetHeight() * 0.5;
         NiPoint3 up;
@@ -11421,18 +11413,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
             {
                 if (fpushBack > 1000.0)
                     fpushBack = 1000.0f;
-#ifdef VIBLIVION
-                if (bcontinuous)
-                {
-                    float fPushStep = bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds();
-                    if (bUseHavokTrapStep && fRefTrapStep - fPushStep > 1e-3f)
-                        fPushStep = fRefTrapStep;
-                    fpushBack = fPushStep * fvelScale * fpushBack;
-                }
-#else
                 if (bcontinuous)
                     fpushBack = appTimer.GetSeconds() * fvelScale * fpushBack;
-#endif
                 if (apTrap->QCollidable())
                 {
                     NiPoint3 dir;

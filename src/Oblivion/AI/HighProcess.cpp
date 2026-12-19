@@ -10288,6 +10288,11 @@ WadingWaterData::WadingWaterData() throw()
     fTimer = 0.0f;
     fBlendRadius = 1.0f;
     fLastDisplaceOffset = NiPoint2::ZERO;
+#ifdef VIBLIVION
+    fSimUpdateTimer = 0.033f;
+    kSimCenter = NiPoint2::ZERO;
+    bSimCenterValid = false;
+#endif
 }
 
 // Name & args src: OR PDB.

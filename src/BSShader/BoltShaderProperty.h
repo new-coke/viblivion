@@ -99,6 +99,14 @@ public:
     SInt32 iBoltCurrentSegmentCount;                  // 190. Name src: FNV PDB
     SInt32 iTotalAddedSegments;                  // 194. Name src: FNV PDB
     float fAlpha;                    // 198. Name src: FNV PDB
+#ifdef VIBLIVION
+    // Previous 60 Hz tick state for causal T_{n-1} + alpha * dT interpolation of bolt extension and segment travel.
+    float fPrevTimer;
+    float fPrevDistanceShort;
+    float fPrevDistanceLong;
+    float fLastSegmentMoveDelta;
+    bool bHasPrevBoltTick;
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 F0x00955880 XB1.2.1 ? PC1.2 F0x007ADBE0 PC1.1 F0x00848840 PC1.0 F0x008022D0 XB1.0 ?.
     virtual SInt32 GetShaderPropertyType();

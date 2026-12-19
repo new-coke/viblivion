@@ -64,6 +64,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     NiNode* GetCameraRoot() { return (NiNode*)(GetArrayCount() <= 0 ? 0 : m_kChildren.m_pBase[0].m_pObject); }
+#ifdef VIBLIVION
+    float QCurrentFOV() const { return fCurrentFOV; }
+#endif
 
 protected:
     NiPointer<NiCamera> spCamera;   // DC. Name src: OR PDB

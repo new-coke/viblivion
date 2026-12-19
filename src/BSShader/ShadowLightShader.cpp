@@ -2242,10 +2242,39 @@ void ShadowLightShader::UpdateTexEffectConstants(NiGeometry* apGeometry, BSShade
     BSShaderPPLightingProperty::TextureEffectData* pData = ((BSShaderPPLightingProperty*)apProp)->spTexEffectData;
     if (pData)
     {
+#ifdef VIBLIVION
+        // Causally interpolate membrane fill/rim colors and UV scroll offsets between T_{n-1} and T_n.
+        const float fAlpha = ParticleShader::fInterpAlpha;
+        if (pData->bHasPrevTick && fAlpha < 1.0f)
+        {
+            ShadowLightShader::FillColor
+                = pData->PrevFillColor + (pData->CurrentFillColor - pData->PrevFillColor) * fAlpha;
+            ShadowLightShader::RimColor
+                = pData->PrevRimColor + (pData->CurrentRimColor - pData->PrevRimColor) * fAlpha;
+        }
+        else
+        {
+            ShadowLightShader::FillColor = pData->CurrentFillColor;
+            ShadowLightShader::RimColor = pData->CurrentRimColor;
+        }
+        if (pData->ucInterpTickCount > 0 && fAlpha < 1.0f)
+        {
+            g_SL_00B44ED0
+                = pData->fPrevTextureUOffset + (pData->fTextureUOffset - pData->fPrevTextureUOffset) * fAlpha;
+            g_SL_00B44ED4
+                = pData->fPrevTextureVOffset + (pData->fTextureVOffset - pData->fPrevTextureVOffset) * fAlpha;
+        }
+        else
+        {
+            g_SL_00B44ED0 = pData->fTextureUOffset;
+            g_SL_00B44ED4 = pData->fTextureVOffset;
+        }
+#else
         ShadowLightShader::FillColor = pData->CurrentFillColor;
         ShadowLightShader::RimColor = pData->CurrentRimColor;
         g_SL_00B44ED0 = pData->fTextureUOffset;
         g_SL_00B44ED4 = pData->fTextureVOffset;
+#endif
         ShadowLightShader::fVars.r = pData->fEdgeExponent;
         ShadowLightShader::fVars.g = 1.0f;
     }

@@ -49,6 +49,14 @@ public:
     static bool bIsMoving;
     // GLOBAL PC1.2.1 0x00B45F98 XB1.2.1 ? PC1.2 0x00BA1B18 PC1.1 0x00B6BFD4 PC1.0 0x00B528F4 XB1.0 ?. Name src: OR PDB
     static NiPoint2 fLastDisplaceOffset;
+#ifdef VIBLIVION
+    // Per-wake handoff state from TESWaterSystem::UpdateWadingWaterGeometry for 30 Hz step-gated wake scrolling and
+    // per-frame GPU heightmap interpolation.
+    static NiPointer<BSRenderedTexture> spWadingPrevHeightMap;
+    static float fActiveWadingTimer;
+    static bool bForceWadingStep;
+    static bool bWadingSteppedThisPass;
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 F0x00977C50 XB1.2.1 ? PC1.2 F0x004B20C0 PC1.1 F0x004A0610 PC1.0 F0x00775F20 XB1.0 ?.
     virtual bool IsActive() const;
@@ -104,6 +112,19 @@ public:
     NiPointer<BSRenderedTexture> spTexture10C; // 10C. Name src: inferred
     float afTime[4];                      // 110. Name src: inferred
     float afUpdateTimer[2];                    // 120. Name src: inferred
+#ifdef VIBLIVION
+    // Fixed-rate rain (40 Hz) wave simulation with temporal GPU heightmap blending: spRainPrevHeightMap holds H_{n-1},
+    // *appSource holds H_n, and WATERDISPLACE006.pso (BLEND_HEIGHTMAPS with fDamp = 0.8, fBlendAmount = alpha) blends
+    // them into spInterpHeightMap in 16-bit UNORM before normal-map generation so ripples propagate smoothly at every
+    // display refresh rate without variable-dt PDE damping drift or sub-LSB deadbands.
+    NiPointer<BSRenderedTexture> spRainPrevHeightMap;
+    NiPointer<BSRenderedTexture> spInterpHeightMap;
+    float fRainDropTime;
+    float fRainUpdateTimer;
+    float fWadingUpdateTimer;
+    void BlendHeightMaps(NiGeometry* apGeometry, const NiRect<float>& arRect, UInt32 auiClear,
+        BSRenderedTexture* apPrev, BSRenderedTexture* apCurr, float afAlpha, BSRenderedTexture* apOut);
+#endif
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 F0x007DF570 XB1.2.1 ? PC1.2 F0x00808DE0 PC1.1 F0x00886FC0 PC1.0 F0x00888B00 XB1.0 ?.
     virtual UInt32 PreProcessPipeline(NiGeometry* pkGeometry, const NiSkinInstance* pkSkin, NiGeometryData::RendererData* pkRendererData, const NiPropertyState* pkState, const NiDynamicEffectState* pkEffects, const NiTransform& kWorld, const NiBound& kWorldBound);

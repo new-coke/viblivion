@@ -1,9 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/BSHavok/bhkCharacterStateInAir.cpp).
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCharacterStateInAir.h"
-#ifdef VIBLIVION
-#include <math.h>
-#endif
 #include <hkdynamics/world/hkWorld.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include <hkutilities/charactercontrol/statemachine/util/hkCharacterMovementUtil.h>
@@ -100,15 +97,6 @@ void bhkCharacterStateInAir::Update(bhkCharacterController& arInput)
             fGain = 1.0f;
         else
             fGain = arInput.GetJumpMoveGain();
-#ifdef VIBLIVION
-        // Scale per-step air steering/drag gain exponentially so midair deceleration matches the 1/60s reference step at any FPS.
-        const float fRefStep = 1.0f / 60.0f;
-        if (arInput.StepInfo.m_deltaTime > 0.0f && fabsf(arInput.StepInfo.m_deltaTime - fRefStep) > 1e-6f
-            && fGain > 0.0f && fGain < 1.0f)
-        {
-            fGain = 1.0f - powf(1.0f - fGain, arInput.StepInfo.m_deltaTime / fRefStep);
-        }
-#endif
         hkCharacterMovementUtil::hkMovementUtilInput muInput;
         muInput.m_gain = fGain;
         muInput.m_forward = arInput.ForwardVec;

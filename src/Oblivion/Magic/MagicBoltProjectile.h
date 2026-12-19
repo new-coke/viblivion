@@ -104,6 +104,14 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00696460 XB1.2.1 0x82450FA0 PC1.2 0x00695DC0 PC1.1 0x0067FA10 PC1.0 0x0067FD30 XB1.0 ?.
     void UpdateBranch(float afDelta, AreaBolt* apBolt);
+#ifdef VIBLIVION
+    // Accessors used by SimInterp::ScopedPresentation to interpolate secondary AreaBolt branches and keep 1st-person
+    // shock bolts anchored to the presented casting hand during 0 ms sub-tick mouse turns.
+    State GetBoltState() const { return eState; }
+    AreaBolt* GetAreaBolts() const { return pAreaBolts; }
+    NiNode* GetBoltNode() const { return spBoltNode; }
+    NiAVObject* GetBoltTargetNode() const { return spTarget; }
+#endif
 
 private:
     NiPointer<class BoltShaderProperty> spBoltProperty;         // 7C. Name src: OR PDB

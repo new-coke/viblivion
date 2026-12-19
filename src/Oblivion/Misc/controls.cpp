@@ -461,10 +461,375 @@ extern UInt8 g_aucKeyMapItalian[0x100];
 // GLOBAL PC1.2.1 0x00B02A98 XB1.2.1 ? PC1.2 0x00B02A98 PC1.1 0x00AC4938 PC1.0 0x00AAF3B8 XB1.0 ?. Name src: inferred
 extern UInt8 g_aucKeyMapItalianShift[0x100];
 
+#ifdef VIBLIVION
+#include "TESShared/BSTimer.h"
+#include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Misc/Main.h"
+
+extern SettingT<INISettingCollection> iJoystickLookUpDown;
+extern SettingT<INISettingCollection> iJoystickLookLeftRight;
+extern SettingT<INISettingCollection> fMouseSensitivity;
+extern SettingT<INISettingCollection> bInvertYValues;
+extern SettingT<INISettingCollection> fJoystickLookUDMult;
+extern SettingT<INISettingCollection> fJoystickLookLRMult;
+extern SettingT<GameSettingCollection> fVanityModeXMult;
+extern SettingT<GameSettingCollection> fVanityModeYMult;
+#ifdef VIBLIVION_SDL
+extern SettingT<INISettingCollection> fJoystickLookSensitivity;
+extern SettingT<INISettingCollection> fJoystickLookAccelStart;
+extern SettingT<INISettingCollection> fJoystickLookAccelTime;
+#endif
+
+namespace
+{
+    struct PhysicsInputEdges
+    {
+        UInt8 keyboard[256];
+        UInt8 mouseButtons[10];
+        UInt8 joystickButtons[8][32];
+        UInt8 joystickHat[8][HAT_POSITION_COUNT - HAT_UP];
+        SInt32 mouseAxes[3];
+    };
+
+    PhysicsInputEdges s_physicsInputEdges;
+    SInt32 s_physicsTickAxes[3];
+    SInt32 s_postVanityExitAxes[3];
+    SInt32 s_postVanityExitTickAxes[3];
+    bool s_physicsInputActive;
+    bool s_physicsInputFirst;
+    bool s_vanityExitLatched;
+    HAT_POSITION s_physicsInputPreviousHat[8];
+    bool s_physicsInputPreviousHatValid;
+    float s_stickLookHeld;
+
+    UInt8 InputEdges(bool pressed, bool released)
+    {
+        return (pressed ? 1 << TF_PRESSED : 0) | (released ? 1 << TF_RELEASED : 0);
+    }
+
+    bool PhysicsButtonEdge(UInt8 pending, SInt32 toggleFlags)
+    {
+        if (!s_physicsInputFirst)
+            return false;
+        if (toggleFlags == TF_CHANGED)
+            return (pending & ((1 << TF_PRESSED) | (1 << TF_RELEASED))) != 0;
+        return (pending & (1 << toggleFlags)) != 0;
+    }
+
+    // Auto-move and analog movement temporarily mark buttons held during a gameplay tick.
+    struct ForcedInput
+    {
+        UInt8* buttons[14];
+        UInt8 previousButtons[14];
+        SInt32 buttonCount;
+        UInt32* hat;
+        UInt32 previousHat;
+    };
+
+    ForcedInput s_forcedInput;
+
+    void RememberForcedButton(UInt8& button)
+    {
+        if (!s_physicsInputActive || (button & 0x80) || s_forcedInput.buttonCount == 14)
+            return;
+        const SInt32 index = s_forcedInput.buttonCount++;
+        s_forcedInput.buttons[index] = &button;
+        s_forcedInput.previousButtons[index] = button;
+    }
+
+    void ClearPhysicsEdgeButtons()
+    {
+        memset(s_physicsInputEdges.keyboard, 0, sizeof(s_physicsInputEdges.keyboard));
+        memset(s_physicsInputEdges.mouseButtons, 0, sizeof(s_physicsInputEdges.mouseButtons));
+        memset(s_physicsInputEdges.joystickButtons, 0, sizeof(s_physicsInputEdges.joystickButtons));
+        memset(s_physicsInputEdges.joystickHat, 0, sizeof(s_physicsInputEdges.joystickHat));
+    }
+
+    void SampleRightStickRate(Controls* apControls, float& afRateX, float& afRateY)
+    {
+        afRateX = 0.0f;
+        afRateY = 0.0f;
+        if (!apControls)
+            return;
+#ifdef VIBLIVION_SDL
+        float fAxisX = (float)apControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
+        float fAxisY = (float)apControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
+        // Cardinal snap matching PlayerCharacter::Update.
+        if (fabsf(fAxisY) < fabsf(fAxisX) * 0.15f)
+            fAxisY = 0.0f;
+        else if (fabsf(fAxisX) < fabsf(fAxisY) * 0.15f)
+            fAxisX = 0.0f;
+        afRateX = fAxisX * fJoystickLookLRMult.uValue.f;
+        afRateY = fAxisY * fJoystickLookUDMult.uValue.f;
+#else
+        afRateX = (float)apControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
+        afRateY = (float)apControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
+#endif
+    }
+}
+
+void ResetPhysicsInput()
+{
+    s_physicsInputEdges = {};
+    s_physicsTickAxes[0] = 0;
+    s_physicsTickAxes[1] = 0;
+    s_physicsTickAxes[2] = 0;
+    s_postVanityExitAxes[0] = 0;
+    s_postVanityExitAxes[1] = 0;
+    s_postVanityExitAxes[2] = 0;
+    s_postVanityExitTickAxes[0] = 0;
+    s_postVanityExitTickAxes[1] = 0;
+    s_postVanityExitTickAxes[2] = 0;
+    s_physicsInputActive = false;
+    s_physicsInputFirst = false;
+    s_vanityExitLatched = false;
+    s_physicsInputPreviousHatValid = false;
+    s_stickLookHeld = 0.0f;
+}
+
+void CapturePhysicsInput(bool abEnabled)
+{
+    Controls* controls = appMain ? appMain->GetControls() : 0;
+    if (!abEnabled || !controls)
+    {
+        ResetPhysicsInput();
+        return;
+    }
+
+    // Keep presses and releases independently when several render frames precede the next tick.
+    for (SInt32 key = 0; key < 256; ++key)
+        s_physicsInputEdges.keyboard[key] |= InputEdges(controls->GetKeyboardButton(key, TF_PRESSED) != 0,
+            controls->GetKeyboardButton(key, TF_RELEASED) != 0);
+    for (SInt32 button = 0; button < 8; ++button)
+    {
+        s_physicsInputEdges.mouseButtons[button] |= InputEdges(controls->GetMouseButton(button, TF_PRESSED) != 0,
+            controls->GetMouseButton(button, TF_RELEASED) != 0);
+        if (controls->GetMouseButton(button, TF_DOUBLE_CLICKED))
+            s_physicsInputEdges.mouseButtons[button] |= 1 << TF_DOUBLE_CLICKED;
+    }
+    for (SInt32 wheel = 8; wheel < 10; ++wheel)
+    {
+        if (controls->GetMouseButton(wheel, TF_PRESSED))
+            s_physicsInputEdges.mouseButtons[wheel] = 1 << TF_PRESSED;
+    }
+    const bool bSimManualVanity = pPlayer && GetVanityMode() != 0 && !PlayerCharacter::QAutoVanityMode();
+    if (!bSimManualVanity)
+    {
+        for (SInt32 axis = 0; axis < 3; ++axis)
+        {
+            s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis] + controls->GetMouseAxis(axis + 1);
+            s_postVanityExitAxes[axis] = 0;
+        }
+        s_vanityExitLatched = false;
+    }
+    else
+    {
+        const bool bTogglePovHeld = controls->GetUserAction((USERACTIONS)UACTN_TOGGLEPOV, (TOGGLE_FLAGS)TF_PRESSED) != 0
+            || controls->GetUserAction(UACTN_TOGGLEPOV, TF_NORMAL) != 0;
+        if (bTogglePovHeld && s_vanityExitLatched)
+        {
+            for (SInt32 axis = 0; axis < 3; ++axis)
+            {
+                s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis];
+                s_postVanityExitAxes[axis] = 0;
+            }
+            s_vanityExitLatched = false;
+        }
+        for (SInt32 axis = 0; axis < 3; ++axis)
+        {
+            SInt32* pTarget = s_vanityExitLatched ? s_postVanityExitAxes : s_physicsInputEdges.mouseAxes;
+            pTarget[axis] += controls->GetMouseAxis(axis + 1);
+        }
+        if (!bTogglePovHeld)
+            s_vanityExitLatched = true;
+    }
+    for (SInt32 joystick = 0; joystick < 8; ++joystick)
+    {
+        const bool connected = joystick < controls->GetJoystickCount();
+        const HAT_POSITION hat = connected ? controls->GetJoystickHat(joystick, 0) : HAT_NONE;
+        const HAT_POSITION previousHat = s_physicsInputPreviousHat[joystick];
+        s_physicsInputPreviousHat[joystick] = hat;
+        if (s_physicsInputPreviousHatValid && hat != previousHat)
+        {
+            if (hat >= HAT_UP && hat < HAT_POSITION_COUNT)
+                s_physicsInputEdges.joystickHat[joystick][hat - HAT_UP] |= 1 << TF_PRESSED;
+            if (previousHat >= HAT_UP && previousHat < HAT_POSITION_COUNT)
+                s_physicsInputEdges.joystickHat[joystick][previousHat - HAT_UP] |= 1 << TF_RELEASED;
+        }
+        if (connected)
+        {
+            for (SInt32 button = 0; button < 32; ++button)
+            {
+                s_physicsInputEdges.joystickButtons[joystick][button] |= InputEdges(
+                    controls->GetJoystickButton(joystick, button, TF_PRESSED) != 0,
+                    controls->GetJoystickButton(joystick, button, TF_RELEASED) != 0);
+            }
+        }
+    }
+    s_physicsInputPreviousHatValid = true;
+
+    float fRateX = 0.0f;
+    float fRateY = 0.0f;
+    SampleRightStickRate(controls, fRateX, fRateY);
+    if (fRateX == 0.0f && fRateY == 0.0f)
+        s_stickLookHeld = 0.0f;
+}
+
+void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks)
+{
+    s_physicsInputActive = true;
+    s_physicsInputFirst = (auiTickIndex == 0);
+
+    const UInt32 uiRemaining = (auiTotalTicks > auiTickIndex) ? (auiTotalTicks - auiTickIndex) : 1u;
+    const UInt32 uiPrimaryDiv = IsPhysicsManualVanityExitPending() ? 1u : uiRemaining;
+    for (SInt32 axis = 0; axis < 3; ++axis)
+    {
+        const SInt32 iRem = s_physicsInputEdges.mouseAxes[axis];
+        const SInt32 iSlice = iRem / (SInt32)uiPrimaryDiv;
+        s_physicsTickAxes[axis] = iSlice;
+        s_physicsInputEdges.mouseAxes[axis] = iRem - iSlice;
+
+        const SInt32 iPostRem = s_postVanityExitAxes[axis];
+        const SInt32 iPostSlice = iPostRem / (SInt32)uiRemaining;
+        s_postVanityExitTickAxes[axis] = iPostSlice;
+        s_postVanityExitAxes[axis] = iPostRem - iPostSlice;
+    }
+
+#ifdef VIBLIVION_SDL
+    Controls* controls = appMain ? appMain->GetControls() : 0;
+    float fRateX = 0.0f;
+    float fRateY = 0.0f;
+    SampleRightStickRate(controls, fRateX, fRateY);
+    const float fAccelTime = fJoystickLookAccelTime.uValue.f;
+    if (fRateX == 0.0f && fRateY == 0.0f)
+        s_stickLookHeld = 0.0f;
+    else if (fAccelTime > 0.0f)
+    {
+        s_stickLookHeld += bhkWorld::QFixedStep();
+        if (s_stickLookHeld > fAccelTime)
+            s_stickLookHeld = fAccelTime;
+    }
+#endif
+}
+
+void EndPhysicsInput()
+{
+    for (SInt32 index = 0; index < s_forcedInput.buttonCount; ++index)
+        *s_forcedInput.buttons[index] = s_forcedInput.previousButtons[index];
+    if (s_forcedInput.hat)
+        *s_forcedInput.hat = s_forcedInput.previousHat;
+    s_forcedInput = {};
+    if (s_physicsInputFirst)
+        ClearPhysicsEdgeButtons();
+    s_physicsTickAxes[0] = 0;
+    s_physicsTickAxes[1] = 0;
+    s_physicsTickAxes[2] = 0;
+    s_postVanityExitTickAxes[0] = 0;
+    s_postVanityExitTickAxes[1] = 0;
+    s_postVanityExitTickAxes[2] = 0;
+    s_physicsInputFirst = false;
+    s_physicsInputActive = false;
+    if (s_vanityExitLatched && (!pPlayer || GetVanityMode() == 0 || PlayerCharacter::QAutoVanityMode()))
+    {
+        for (SInt32 axis = 0; axis < 3; ++axis)
+        {
+            s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis];
+            s_postVanityExitAxes[axis] = 0;
+        }
+        s_vanityExitLatched = false;
+    }
+}
+
+bool IsPhysicsManualVanityExitPending()
+{
+    return s_vanityExitLatched && pPlayer && GetVanityMode() != 0 && !PlayerCharacter::QAutoVanityMode();
+}
+
+SInt32 GetPostVanityExitMouseAxis(SInt32 axisFlag)
+{
+    if (s_physicsInputActive && axisFlag >= 1 && axisFlag <= 3)
+        return s_postVanityExitTickAxes[axisFlag - 1];
+    return 0;
+}
+
+void GetPendingPhysicsLook(float& afYaw, float& afPitch, float& afVanityYaw, float& afVanityPitch)
+{
+    afYaw = 0.0f;
+    afPitch = 0.0f;
+    afVanityYaw = 0.0f;
+    afVanityPitch = 0.0f;
+
+    Controls* controls = appMain ? appMain->GetControls() : 0;
+    if (!controls)
+        return;
+
+    const bool bPendingVanityExit = IsPhysicsManualVanityExitPending();
+    SInt32 iNormalMouseX = bPendingVanityExit ? s_postVanityExitAxes[0] : s_physicsInputEdges.mouseAxes[0];
+    SInt32 iNormalMouseY = bPendingVanityExit ? s_postVanityExitAxes[1] : s_physicsInputEdges.mouseAxes[1];
+    SInt32 iVanityMouseX = s_physicsInputEdges.mouseAxes[0];
+    SInt32 iVanityMouseY = s_physicsInputEdges.mouseAxes[1];
+    float fStickRateX = 0.0f;
+    float fStickRateY = 0.0f;
+    SampleRightStickRate(controls, fStickRateX, fStickRateY);
+
+    float fAlpha = bhkWorld::fInterpAlpha;
+    if (fAlpha < 0.0f)
+        fAlpha = 0.0f;
+    else if (fAlpha > 1.0f)
+        fAlpha = 1.0f;
+    const float fSubTickSeconds = bhkWorld::bFixedStepInterp ? (fAlpha * bhkWorld::QFixedStep()) : 0.0f;
+
+#ifdef VIBLIVION_SDL
+    const float fAccelTime = fJoystickLookAccelTime.uValue.f;
+    if ((fStickRateX != 0.0f || fStickRateY != 0.0f) && fAccelTime > 0.0f)
+    {
+        float fHeld = s_stickLookHeld + fSubTickSeconds;
+        if (fHeld > fAccelTime)
+            fHeld = fAccelTime;
+        const float fStart = fJoystickLookAccelStart.uValue.f;
+        const float fScale = fStart + (1.0f - fStart) * (fHeld / fAccelTime);
+        fStickRateX *= fScale;
+        fStickRateY *= fScale;
+    }
+#endif
+
+    float fStickX = fStickRateX * (fSubTickSeconds * 60.0f);
+    float fStickY = fStickRateY * (fSubTickSeconds * 60.0f);
+    float fNormalStickX = bPendingVanityExit ? 0.0f : fStickX;
+    float fNormalStickY = bPendingVanityExit ? 0.0f : fStickY;
+
+    if (bInvertYValues.uValue.b)
+    {
+        iNormalMouseY = -iNormalMouseY;
+        iVanityMouseY = -iVanityMouseY;
+        fStickRateY = -fStickRateY;
+        fNormalStickY = -fNormalStickY;
+    }
+
+#ifdef VIBLIVION_SDL
+    afYaw = (float)iNormalMouseX * fMouseSensitivity.uValue.f + fNormalStickX * fJoystickLookSensitivity.uValue.f;
+    afPitch = (float)iNormalMouseY * fMouseSensitivity.uValue.f + fNormalStickY * fJoystickLookSensitivity.uValue.f;
+#else
+    afYaw = ((float)iNormalMouseX + fNormalStickX) * fMouseSensitivity.uValue.f;
+    afPitch = ((float)iNormalMouseY + fNormalStickY) * fMouseSensitivity.uValue.f;
+#endif
+
+    const float fRad = 0.017453292519943295f;
+    const float fFixedStep = bhkWorld::QFixedStep();
+    afVanityYaw = ((float)iVanityMouseX * fFixedStep + fStickRateX * fSubTickSeconds) * fRad * fVanityModeXMult.uValue.f;
+    afVanityPitch = ((float)iVanityMouseY * fFixedStep + fStickRateY * fSubTickSeconds) * fRad
+        * fVanityModeYMult.uValue.f;
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00403190 XB1.2.1 ? PC1.2 0x004031A0 PC1.1 0x00403200 PC1.0 0x00403160 XB1.0 ?.
 SInt32 Controls::GetMouseAxis(SInt32 axisFlag)
 {
+#ifdef VIBLIVION
+    if (s_physicsInputActive && axisFlag >= 1 && axisFlag <= 3)
+        return s_physicsTickAxes[axisFlag - 1];
+#endif
     switch (axisFlag)
     {
     case 1:
@@ -494,16 +859,29 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
     switch (iDevice)
     {
     case 0:
-        keyboardState[0][cControlMap[iDevice][aeAction]] |= 0x80;
+#ifdef VIBLIVION
+        RememberForcedButton(reinterpret_cast<UInt8&>(keyboardState[0][*pBinding]));
+#endif
+        keyboardState[0][*pBinding] |= 0x80;
         break;
     case 1:
-        mouseState[0].rgbButtons[cControlMap[iDevice][aeAction]] |= 0x80;
+#ifdef VIBLIVION
+        if (s_physicsInputActive && *pBinding >= 8)
+            break;
+        RememberForcedButton(mouseState[0].rgbButtons[*pBinding]);
+#endif
+        mouseState[0].rgbButtons[*pBinding] |= 0x80;
         break;
     case 0xFF:
         break;
     default:
         if (*pBinding < 0x20)
-            joystickState[0][0].rgbButtons[cControlMap[iDevice][aeAction]] |= 0x80;
+        {
+#ifdef VIBLIVION
+            RememberForcedButton(joystickState[0][0].rgbButtons[*pBinding]);
+#endif
+            joystickState[0][0].rgbButtons[*pBinding] |= 0x80;
+        }
         else
         {
             SInt32 hatValue = (cControlMap[iDevice][aeAction] - 0x20) * 4500;
@@ -516,6 +894,13 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
                 else if (iAbs == 27000)
                     hatValue = 31500;
             }
+#ifdef VIBLIVION
+            if (s_physicsInputActive && !s_forcedInput.hat)
+            {
+                s_forcedInput.hat = reinterpret_cast<UInt32*>(&joystickState[0][0].rgdwPOV[0]);
+                s_forcedInput.previousHat = joystickState[0][0].rgdwPOV[0];
+            }
+#endif
             joystickState[0][0].rgdwPOV[0] = hatValue;
         }
         break;
@@ -1153,6 +1538,15 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 // FUNCTION PC1.2.1 0x004031E0 XB1.2.1 ? PC1.2 0x004031F0 PC1.1 0x00403240 PC1.0 0x004031A0 XB1.0 ?.
 SInt32 Controls::GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags)
 {
+#ifdef VIBLIVION
+    if (s_physicsInputActive && buttonNumber >= 0 && buttonNumber < 10)
+    {
+        if (buttonNumber >= 8)
+            return PhysicsButtonEdge(s_physicsInputEdges.mouseButtons[buttonNumber], TF_PRESSED);
+        if (toggleFlags >= TF_PRESSED && toggleFlags <= TF_DOUBLE_CLICKED)
+            return PhysicsButtonEdge(s_physicsInputEdges.mouseButtons[buttonNumber], toggleFlags);
+    }
+#endif
     SInt32 returnFlag = 0;
     if (buttonNumber != 8 && buttonNumber != 9)
     {
@@ -1230,6 +1624,11 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
     UInt8 ucKey = (UInt8)key;
     if (ucKey < 0x20)
         return GetJoystickButton(iJoystick, ucKey, aeToggleFlags);
+#ifdef VIBLIVION
+    if (s_physicsInputActive && iJoystick >= 0 && iJoystick < 8 && ucKey >= HAT_UP && ucKey < HAT_POSITION_COUNT
+        && aeToggleFlags >= TF_PRESSED && aeToggleFlags <= TF_CHANGED)
+        return PhysicsButtonEdge(s_physicsInputEdges.joystickHat[iJoystick][ucKey - HAT_UP], aeToggleFlags);
+#endif
     return GetJoystickHat(iJoystick, 0) == ucKey;
 }
 
@@ -1237,6 +1636,11 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
 // FUNCTION PC1.2.1 0x004032D0 XB1.2.1 ? PC1.2 0x004032E0 PC1.1 0x00403350 PC1.0 0x004032B0 XB1.0 ?.
 SInt32 Controls::GetKeyboardButton(SInt32 buttonNumber, SInt32 toggleFlags)
 {
+#ifdef VIBLIVION
+    if (s_physicsInputActive && buttonNumber >= 0 && buttonNumber < 256
+        && toggleFlags >= TF_PRESSED && toggleFlags <= TF_CHANGED)
+        return PhysicsButtonEdge(s_physicsInputEdges.keyboard[buttonNumber], toggleFlags);
+#endif
     SInt32 returnFlag = 0;
     switch (toggleFlags)
     {
@@ -1629,6 +2033,9 @@ SInt32 Controls::GetMouseButtonCount()
 // FUNCTION PC1.2.1 0x00403160 XB1.2.1 - PC1.2 0x00403170 PC1.1 0x00403080 PC1.0 0x00402FE0 XB1.0 -.
 void Controls::ClearKeystrokes()
 {
+#ifdef VIBLIVION
+    ResetPhysicsInput();
+#endif
 #ifdef VIBLIVION_SDL
     port::InputClearKeys();
 #else
@@ -2066,6 +2473,11 @@ SInt32 Controls::GetJoystickAxis(SInt32 joystickNumber, SInt32 axisFlag)
 // FUNCTION PC1.2.1 0x00402FC0 XB1.2.1 ? PC1.2 0x00402FD0 PC1.1 0x00402F70 PC1.0 0x00402ED0 XB1.0 ?.
 SInt32 Controls::GetJoystickButton(SInt32 joystickNumber, SInt32 buttonNumber, SInt32 toggleFlags)
 {
+#ifdef VIBLIVION
+    if (s_physicsInputActive && joystickNumber >= 0 && joystickNumber < 8 && buttonNumber >= 0 && buttonNumber < 32
+        && toggleFlags >= TF_PRESSED && toggleFlags <= TF_CHANGED)
+        return PhysicsButtonEdge(s_physicsInputEdges.joystickButtons[joystickNumber][buttonNumber], toggleFlags);
+#endif
     BYTE* newState = joystickState[joystickNumber][0].rgbButtons;
     BYTE* oldState = joystickState[joystickNumber][1].rgbButtons;
     SInt32 returnFlag = 0;

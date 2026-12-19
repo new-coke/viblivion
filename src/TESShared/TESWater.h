@@ -46,6 +46,14 @@ public:
     float fTimer;                           // 14. Name src: OR PDB
     float fBlendRadius;                     // 18. Name src: OR PDB
     NiPoint2 fLastDisplaceOffset;           // 1C. Name src: OR PDB
+#ifdef VIBLIVION
+    // Per-wake 30 Hz step state and previous heightmap so wading wakes scroll/stamp only on discrete 30 Hz steps
+    // (preserving all wake impulses at high FPS without multi-actor timer theft) and GPU-lerp smoothly every frame.
+    NiPointer<BSRenderedTexture> spPrevSimHeightMap;
+    float fSimUpdateTimer;
+    NiPoint2 kSimCenter;
+    bool bSimCenterValid;
+#endif
 };
 
 // Water rendering state owned by TES. Only the members used so far are declared.

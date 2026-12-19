@@ -694,6 +694,30 @@ void TESEffectShader::AnimateTextureEffect(BSShaderPPLightingProperty::TextureEf
 {
     if (!pData)
         return;
+#ifdef VIBLIVION
+    // Snapshot T_{n-1} fill/rim colors (including any post-AnimateTextureEffect actor fade multiplier applied by
+    // MagicShaderHitEffect::Update on the previous tick) and UV scroll offsets before stepping to T_n.
+    pData->fPrevTextureUOffset = pData->fTextureUOffset;
+    pData->fPrevTextureVOffset = pData->fTextureVOffset;
+    if (pData->ucInterpTickCount > 0)
+    {
+        pData->PrevFillColor = pData->CurrentFillColor;
+        pData->PrevRimColor = pData->CurrentRimColor;
+        pData->bHasPrevTick = true;
+    }
+    else if (Data.fFillAlphaFadeInTime > 0.0f || Data.fEdgeAlphaFadeInTime > 0.0f)
+    {
+        pData->PrevFillColor = NiColorA(pData->FillColor.r, pData->FillColor.g, pData->FillColor.b, 0.0f);
+        pData->PrevRimColor = NiColorA(pData->RimColor.r, pData->RimColor.g, pData->RimColor.b, 0.0f);
+        pData->bHasPrevTick = true;
+    }
+    else
+    {
+        pData->bHasPrevTick = false;
+    }
+    if (pData->ucInterpTickCount < 2)
+        ++pData->ucInterpTickCount;
+#endif
     pData->FillColor.a = TESEffectShader::AnimateValue(pData->FillColor.a, afTimeDelta, afAlphaTime, abFade, Data.fFillAlphaFadeInTime, Data.fFillAlphaFadeOutTime, Data.fFillAlphaFullTime, Data.fFillAlphaFullPercent, Data.fFillAlphaPersistentPercent);
     pData->CurrentFillColor = pData->FillColor;
     float fFill = CalculateFillEffectPulse(afTime) * pData->CurrentFillColor.a + pData->CurrentFillColor.a;

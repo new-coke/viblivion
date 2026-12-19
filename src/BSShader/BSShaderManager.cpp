@@ -536,6 +536,10 @@ bool BSShaderManager::bVisibleShadowVolumes;
 
 // GLOBAL PC1.2.1 0x00B2D80C XB1.2.1 0x82A50C78 PC1.2 0x00B286BC PC1.1 0x00AE7B38 PC1.0 0x00AD2528 XB1.0 ?. Name src: FNV PDB
 float ParticleShader::fFOVAdjust = 1.0f;
+#ifdef VIBLIVION
+float ParticleShader::fTimerOffset = 0.0f;
+float ParticleShader::fInterpAlpha = 1.0f;
+#endif
 
 // Releases a reference-counted global.
 // Name src: inferred.

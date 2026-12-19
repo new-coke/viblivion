@@ -36,6 +36,12 @@
 class BSFogProperty;
 class Controls;
 class NiScreenElements;
+#ifdef VIBLIVION
+namespace SimInterp
+{
+    struct PlayerState;
+}
+#endif
 
 // Type location src: OR PDB.
 // CLASS Main. Name src: OR PDB
@@ -111,7 +117,7 @@ public:
     static class NiCamera* WorldRootCamera();
     static bool LostDeviceCallback(void* apData);
     static void ResetFrameCounter();
-    static UInt32 QFrameCount();
+    static UInt32 QFrameCount() { return iFrameCounter; }
     static TESObjectREFR* GetDebugTextRef();
     static NiNode* SkyRootNode();
     static NiNode* ObjectLODNode();
@@ -123,6 +129,7 @@ public:
     // FUNCTION PC1.2.1 0x00405440 XB1.2.1 ? PC1.2 0x00405400 PC1.1 0x00406940 PC1.0 0x00406A70 XB1.0 ?.
     static bool ResetDeviceCallback(bool abBeforeReset, void* apData);
 #ifdef VIBLIVION
+    static void PopulateSimPlayerState(SimInterp::PlayerState& arState);
     // With HDR and bloom both on: bloom's glow parameters over the HDR ones.
     static void ApplyBloomOverHDR();
     // Applies the video settings between frames; abFromIni also pushes what the video menu normally hands over.
@@ -325,6 +332,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static SceneGraph* GetWorldSceneGraph();
+#ifdef VIBLIVION
+    static NiNode* GetSkyRoot() { return spSkyRoot; }
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     bool GameReset() { return bResetGame; }

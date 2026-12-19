@@ -71,7 +71,7 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [Controls] MenuTransferOne=001DFF04, MenuTransferAll=002AFF05, MenuDropOne=001DFF08, MenuDropAll=0038FF05: the
   item shortcut modifiers as keyboard, mouse and controller bytes (FF unbound); set in Options > Controls
-- [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
+- [HAVOK] bPhysicsInterpolation=1: interpolate poses between 60 Hz simulation steps
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 

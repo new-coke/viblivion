@@ -2874,33 +2874,10 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 HK_TIMER_BEGIN("update character state", HK_NULL);
                 GetCurrentState()->Update(*this);
                 HK_TIMER_END();
-#ifdef VIBLIVION
-                // Match 60 Hz semi-implicit Euler jump parabola (v0*t + 0.5*g*t^2 + 0.5*g*t*(1/60)) at higher FPS:
-                // pre-shift Integrate(dt) vertical velocity by 0.5*g*(1/60 - dt) and undo after Integrate if unblocked.
-                bool bAirEulerAdjust = false;
-                float fPreAirVelZ = 0.0f;
-                float fPostAirRestoreZ = 0.0f;
-                const float fRefAirStep = 1.0f / 60.0f;
-                if (GetState() == HK_CHARACTER_IN_AIR && rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-6f)
-                {
-                    GethkWorld()->markForRead();
-                    const float fGravZ = GethkWorld()->getGravity()(2);
-                    GethkWorld()->unmarkForRead();
-                    const float fPreShiftZ = 0.5f * fGravZ * fGravity * (fRefAirStep - rStep.m_deltaTime);
-                    rVelocity(2) += fPreShiftZ;
-                    bAirEulerAdjust = true;
-                    fPreAirVelZ = rVelocity(2);
-                    fPostAirRestoreZ = -fPreShiftZ;
-                }
-#endif
                 if (phkObject)
                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
                 brunIntegrate = true;
-#ifdef VIBLIVION
-                if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
-#else
                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
-#endif
                 {
                     // A still character touching the same points as last time does not need to move.
                     brunIntegrate = false;
@@ -2918,18 +2895,6 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                     hkCharacterProxy_maxCastIterations = bSlowSolve ? 1 : 4;
                     Integrate(rStep);
                     hkCharacterProxy_maxCastIterations = 4;
-#ifdef VIBLIVION
-                    if (bAirEulerAdjust && pp)
-                    {
-                        hkVector4 vPost = pp->getLinearVelocity();
-                        if (fabsf(vPost(2) - fPreAirVelZ) < 1e-3f)
-                        {
-                            vPost(2) += fPostAirRestoreZ;
-                            pp->setLinearVelocity(vPost);
-                            rVelocity(2) = vPost(2);
-                        }
-                    }
-#endif
                 }
                 else
                 {

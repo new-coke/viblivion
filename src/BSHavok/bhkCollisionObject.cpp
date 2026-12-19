@@ -119,7 +119,7 @@ void bhkCollisionObject::hktoNiTransform()
     // Fixed-step physics: draw the body between its last two states (the swept transform's interval, normally one
     // step ending now), at now - (1 - alpha) * step. TOI-shortened intervals clamp; frozen bodies (inverse interval
     // 0) take the plain copy below.
-    if (bhkWorld::bFixedStepInterp)
+    if (bhkWorld::bFixedStepInterp && !bhkWorld::InSimulationTick())
     {
         const hkSweptTransform& rswept = (**prb)->getRigidMotion()->m_motionState.getSweptTransform();
         float finvInterval = rswept.getInvDeltaTime();

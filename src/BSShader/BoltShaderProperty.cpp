@@ -19,6 +19,13 @@ NiImplementRTTI(BoltShaderProperty, BSShaderProperty);
 // FUNCTION PC1.2.1 0x007F3530 XB1.2.1 0x8270E8B8 PC1.2 0x008027C0 PC1.1 0x00898EF0 PC1.0 0x00898C90 XB1.0 ?.
 void BoltShaderProperty::UpdateBolt(float afTimeDelta, float afDesiredBoltDistance, float afSpeed, bool abCleanup)
 {
+#ifdef VIBLIVION
+    fPrevTimer = fTimer;
+    fPrevDistanceShort = fDistanceShort;
+    fPrevDistanceLong = fDistanceLong;
+    fLastSegmentMoveDelta = 0.0f;
+    bHasPrevBoltTick = true;
+#endif
     if (!abCleanup)
     {
         ExtendBolt(afTimeDelta, afDesiredBoltDistance);
@@ -109,6 +116,13 @@ BoltShaderProperty::BoltShaderProperty()
     ++g_uiBoltPropertyCount;
     iTotalAddedSegments = 0;
     fAlpha = 1.0f;
+#ifdef VIBLIVION
+    fPrevTimer = 0.0f;
+    fPrevDistanceShort = 0.0f;
+    fPrevDistanceLong = 0.0f;
+    fLastSegmentMoveDelta = 0.0f;
+    bHasPrevBoltTick = false;
+#endif
 }
 
 // FUNCTION PC1.2.1 0x007F2A30 XB1.2.1 0x8270EB18 PC1.2 0x00801CC0 PC1.1 0x008984B0 PC1.0 0x00898250 XB1.0 ?.
@@ -135,6 +149,9 @@ double g_dBoltZero;
 // FUNCTION PC1.2.1 0x007F2AB0 XB1.2.1 ? PC1.2 0x00801D40 PC1.1 0x00898530 PC1.0 0x008982D0 XB1.0 ?.
 void BoltShaderProperty::MoveAllSegments(float afMoveDelta)
 {
+#ifdef VIBLIVION
+    fLastSegmentMoveDelta += afMoveDelta;
+#endif
     UInt8 ucWrap = bWrapped;
     SInt32 iIndex = iBoltStartSegment;
     while ((ucWrap && iIndex < iSegmentsPerBolt) || iIndex <= iBoltEndSegment)
@@ -323,6 +340,13 @@ void BoltShaderProperty::ExtendBolt(float afTimeDelta, float afDesiredBoltDistan
 // FUNCTION PC1.2.1 0x007F3300 XB1.2.1 0x8270F2A0 PC1.2 0x00802590 PC1.1 0x00898CE0 PC1.0 0x00898A80 XB1.0 ?.
 void BoltShaderProperty::UpdateAndMoveBolt(float afTimeDelta, float afDesiredBoltDistance, float afSpeed, bool abCleanup)
 {
+#ifdef VIBLIVION
+    fPrevTimer = fTimer;
+    fPrevDistanceShort = fDistanceShort;
+    fPrevDistanceLong = fDistanceLong;
+    fLastSegmentMoveDelta = 0.0f;
+    bHasPrevBoltTick = true;
+#endif
     float fDelta = (0.1f < afTimeDelta) ? 0.1f : afTimeDelta;
     fDelta = fDelta * afSpeed;
     MoveAllSegments(fDelta);
@@ -400,6 +424,13 @@ void BoltShaderProperty::InitSegmentData()
     }
     iBoltStartSegment = 0;
     iBoltEndSegment = 0;
+#ifdef VIBLIVION
+    fPrevTimer = 0.0f;
+    fPrevDistanceShort = fDistanceShort;
+    fPrevDistanceLong = fDistanceLong;
+    fLastSegmentMoveDelta = 0.0f;
+    bHasPrevBoltTick = false;
+#endif
 }
 
 // Name src: OR PDB.

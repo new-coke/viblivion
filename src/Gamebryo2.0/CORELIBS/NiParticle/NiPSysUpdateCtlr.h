@@ -57,4 +57,31 @@ protected:
     void CopyMembers(NiPSysUpdateCtlr* pkDest, NiCloningProcess& kCloning);
 };
 
+#ifdef VIBLIVION
+// Under the fixed 60 Hz simulation tick (Main::OnIdle) particle systems advance only on tick frames. Each tick notes
+// the systems it updated; Main::DrawWorld opens a ScopedLead around the world draw that causally back-interpolates
+// particle positions, ages, rotations, fade sizes, colors, sub-tick births, and mesh-particle nodes to the unified
+// render time t = T_{n-1} + alpha * dT, then restores exact T_n tick state in ~ScopedLead so simulation state,
+// randomness, and emitter lifetimes remain bit-identical to 60 Hz without Hz thresholds or extrapolation snaps.
+namespace PSysFrameLead
+{
+    void BeginTicks(float afMaxBaseTickStep);  // main thread, before each simulation tick
+    void EndTicks();                           // main thread, after simulation ticks
+    void Retire();                             // main thread, release retired systems when worker tasks are idle
+    void Reset();                              // world replaced: retire all noted systems
+
+    class ScopedLead
+    {
+    public:
+        ScopedLead(bool abEnable, float afAlpha, bool abAllowRetire);
+        ~ScopedLead();
+
+    private:
+        ScopedLead(const ScopedLead&);
+        ScopedLead& operator=(const ScopedLead&);
+        bool m_bActive;
+    };
+}
+#endif
+
 #endif

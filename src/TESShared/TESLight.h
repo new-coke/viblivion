@@ -140,4 +140,28 @@ struct ATTENUATION_SETTINGS
     static SettingT<INISettingCollection> bOutQuadInLin;
 };
 
+#ifdef VIBLIVION
+// Causal T_{n-1} + alpha * dT render interpolation for flickering and pulsing point lights updated during
+// TES::RunAnimations(), keeping torch/campfire light dimmers and flicker offsets smooth above 60 FPS and restoring
+// exact T_n simulation light state after Main::DrawWorld.
+namespace LightFrameInterp
+{
+    void BeginSingleTick();
+    void EndSingleTick();
+    void Reset();
+
+    class ScopedPresentation
+    {
+    public:
+        ScopedPresentation(bool abEnable, float afAlpha);
+        ~ScopedPresentation();
+
+    private:
+        ScopedPresentation(const ScopedPresentation&);
+        ScopedPresentation& operator=(const ScopedPresentation&);
+        bool m_bActive;
+    };
+}
+#endif
+
 #endif

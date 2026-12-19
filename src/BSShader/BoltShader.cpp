@@ -180,7 +180,16 @@ UInt32 BoltShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* 
         NiD3DTextureStage* pStage = spBoltPass->m_kStages.GetAt(0);
         pStage->m_pkTexture = 0;
         pStage->SetClampMode(NiTexturingProperty::WRAP_S_WRAP_T);
+#ifdef VIBLIVION
+        // Causally interpolate bolt timer, short/long extension distances, and per-segment Y travel into BoltShader's
+        // upload scratch buffer at t_render = T_{n-1} + alpha * dT without mutating BoltShaderProperty state.
+        const float fInterpAlpha = ParticleShader::fInterpAlpha;
+        const bool bInterpBolt = pBolt->bHasPrevBoltTick && fInterpAlpha < 1.0f - 1e-5f;
+        fVars[0] = bInterpBolt ? (pBolt->fPrevTimer + (pBolt->fTimer - pBolt->fPrevTimer) * fInterpAlpha)
+                               : pBolt->fTimer;
+#else
         fVars[0] = pBolt->fTimer;
+#endif
         fVars[1] = (float)pBolt->iNumBolts * (float)pBolt->iSegmentsPerBolt;
         fVars[2] = (float)pBolt->iSegmentsPerBolt;
         fVars[3] = pBolt->fSegmentVariance;
@@ -191,11 +200,49 @@ UInt32 BoltShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* 
         float fFade = pBolt->bWrapped ? -1.0f : 1.0f;
         fVars[8] = fFade;
         fVars[9] = pBolt->fAlpha;
+#ifdef VIBLIVION
+        if (bInterpBolt)
+        {
+            fVars[10]
+                = pBolt->fPrevDistanceShort + (pBolt->fDistanceShort - pBolt->fPrevDistanceShort) * fInterpAlpha;
+            fVars[11] = pBolt->fPrevDistanceLong + (pBolt->fDistanceLong - pBolt->fPrevDistanceLong) * fInterpAlpha;
+        }
+        else
+        {
+            fVars[10] = pBolt->fDistanceShort;
+            fVars[11] = pBolt->fDistanceLong;
+        }
+#else
         fVars[10] = pBolt->fDistanceShort;
         fVars[11] = pBolt->fDistanceLong;
+#endif
         CoreColor = pBolt->CoreColor;
         GlowColor = pBolt->GlowColor;
-        memcpy(pSegmentData, pBolt->pSegmentData, GetBoltMaxSegments() << 4);
+        const UInt32 uiMaxSegs = GetBoltMaxSegments();
+        memcpy(pSegmentData, pBolt->pSegmentData, uiMaxSegs << 4);
+#ifdef VIBLIVION
+        if (bInterpBolt && pBolt->fLastSegmentMoveDelta != 0.0f && pBolt->iSegmentsPerBolt > 0)
+        {
+            const float fBackMove = pBolt->fLastSegmentMoveDelta * (1.0f - fInterpAlpha);
+            UInt8 ucWrap = pBolt->bWrapped;
+            SInt32 iIndex = pBolt->iBoltStartSegment;
+            while ((ucWrap && iIndex < pBolt->iSegmentsPerBolt) || iIndex <= pBolt->iBoltEndSegment)
+            {
+                for (SInt32 iLane = 0; iLane < pBolt->iNumBolts; ++iLane)
+                {
+                    const SInt32 iSlot = pBolt->iSegmentsPerBolt * iLane + iIndex;
+                    if (iSlot >= 0 && (UInt32)iSlot < uiMaxSegs)
+                        ((SegmentData*)pSegmentData)[iSlot].fYPos -= fBackMove;
+                }
+                ++iIndex;
+                if (iIndex >= pBolt->iSegmentsPerBolt && ucWrap)
+                {
+                    iIndex = 0;
+                    ucWrap = 0;
+                }
+            }
+        }
+#endif
         m_kPasses.SetAt(m_uiPassCount, spBoltPass);
         ++m_uiPassCount;
     }

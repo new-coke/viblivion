@@ -231,7 +231,11 @@ void DialogMenu::DoIdle()
         phandle->Play(false);
         g_bDialogVoicePaused = false;
     }
+#ifdef VIBLIVION
+    if (pSpeaker && Interface::GetMenuMode())
+#else
     if (pSpeaker)
+#endif
     {
         pSpeaker->UpdateActorInDialogue(0.0f, 0);
         pPlayer->UpdateCamera(0);

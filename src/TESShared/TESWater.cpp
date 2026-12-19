@@ -858,9 +858,16 @@ bool TESWaterSystem::DisableWaterSystem(bool bFreeMemory)
         WadingWaterData* pNode = iter->m_element;
         if (pNode->spSimHeightMap)
             BSShaderManager::pTextureManager->ReturnRenderedTexture(pNode->spSimHeightMap);
+#ifdef VIBLIVION
+        if (pNode->spPrevSimHeightMap)
+            BSShaderManager::pTextureManager->ReturnRenderedTexture(pNode->spPrevSimHeightMap);
+#endif
         if (pNode->spSimNormalMap)
             BSShaderManager::pTextureManager->ReturnRenderedTexture(pNode->spSimNormalMap);
         pNode->spSimHeightMap = 0;
+#ifdef VIBLIVION
+        pNode->spPrevSimHeightMap = 0;
+#endif
         pNode->spSimNormalMap = 0;
         WadingWaterList.RemovePos(iter);
         spWaterRoot->DetachChild(pNode->pWadingWaterGeometry);
@@ -1111,6 +1118,68 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
     else
         bInWater = false;
     bool bDeep = apData->pActor->IsPointDeepUnderwater(apData->pActor->GetData()->Location, apData->pActor->GetParentCell(), 1.0f);
+#ifdef VIBLIVION
+    float fTime = 0.0f;
+    if (BSShaderManager::pTimerFunction)
+    {
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+        fTime = BSShaderManager::pTimerFunction(1);
+#else
+        fTime = BSShaderManager::pTimerFunction(1, 1);
+#endif
+    }
+    float fStepDelta = fTime;
+    if (!(fStepDelta >= 0.0f))
+        fStepDelta = 0.0f;
+    else if (fStepDelta > 0.1f)
+        fStepDelta = 0.1f;
+    apData->fSimUpdateTimer += fStepDelta;
+
+    // Sample the actor's presented 3D world position (already interpolated by SimInterp during Main::DrawWorld) and
+    // only shift the wake grid center and scroll/stamp UV offsets on discrete 30 Hz (0.033 s) wave-step boundaries so
+    // high-FPS frames never discard sub-step movement or slide existing ripples across the water surface.
+    NiPoint3 kPos = apData->pActor->Get3D()->GetWorldTranslate();
+    if (!apData->bSimCenterValid)
+    {
+        apData->kSimCenter = NiPoint2(kPos.x, kPos.y);
+        apData->bSimCenterValid = true;
+    }
+    const bool bWakeStepDue = abRender || apData->fSimUpdateTimer >= 0.033f;
+    NiPoint3 kOld(apData->kSimCenter.x, apData->kSimCenter.y, 0.0f);
+    float fZero = 0.0f;
+    if (bWakeStepDue)
+    {
+        NiPoint3 kDelta(kPos.x - kOld.x, kPos.y - kOld.y, fZero);
+        float fDistance = kDelta.Length();
+        if (180.0f < fDistance)
+        {
+            double dRatio = (180.0 - fZero) / (fDistance - fZero);
+            kOld.x = (float)((kOld.x - kPos.x) * dRatio + kPos.x);
+            kOld.y = (float)((kOld.y - kPos.y) * dRatio + kPos.y);
+        }
+        float fNewX = kPos.x - kPos.x;
+        float fNewY = kPos.y - kPos.y;
+        WaterShaderDisplacement::fDisplaceOffset.x = (float)((fNewX - -1024.0) * 0.00048828125 * 2.0 - 1.0);
+        WaterShaderDisplacement::fDisplaceOffset.y = (float)((fNewY - -1024.0) * 0.00048828125 * -2.0 + 1.0);
+        float fOldX = kOld.x - kPos.x;
+        float fOldY = kOld.y - kPos.y;
+        WaterShaderDisplacement::fTextureOffset.x = (float)((fOldX - -1024.0) * 0.00048828125 * -2.0 + 1.0);
+        WaterShaderDisplacement::fTextureOffset.y = (float)((fOldY - -1024.0) * 0.00048828125 * -2.0 + 1.0);
+        WaterShaderDisplacement::fLastDisplaceOffset = apData->fLastDisplaceOffset;
+        apData->kSimCenter = NiPoint2(kPos.x, kPos.y);
+    }
+
+    if (apData->pActor->GetParentCell()->HasWater())
+    {
+        NiPoint3 kTrans(
+            apData->kSimCenter.x, apData->kSimCenter.y, (float)(apData->pActor->GetParentCell()->GetWaterHeight() + 0.1f));
+        (apData->pWadingWaterGeometry)->SetTranslate(kTrans);
+        (apData->pWadingWaterGeometry)->m_uFlags &= ~1;
+        (apData->pWadingWaterGeometry)->Update(0.0f, true);
+    }
+    else
+        (apData->pWadingWaterGeometry)->m_uFlags |= 1;
+#else
     NiPoint3 kPos = apData->pActor->GetLocationOnReference();
     NiPoint3 kOld = (apData->pWadingWaterGeometry)->m_kLocal.m_Translate;
     float fZero = 0.0f;
@@ -1141,6 +1210,7 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
     }
     else
         (apData->pWadingWaterGeometry)->m_uFlags |= 1;
+#endif
     NiTListItem<WadingWaterData*>* pNode = (NiTListItem<WadingWaterData*>*)WadingWaterList.GetHeadPos();
     float fNearest = 3.402823466e+38F;
     WadingWaterData* pNearest = 0;
@@ -1182,6 +1252,7 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
     WaterShaderDisplacement::bWadingWater = bActive;
     pProperty->bIsMoving = bActive;
     pProperty->bInWater = bInWater;
+#ifndef VIBLIVION
     float fTime;
     if (BSShaderManager::pTimerFunction)
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -1191,6 +1262,7 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
 #endif
     else
         fTime = 0.0f;
+#endif
     if (pProperty->bInWater)
     {
         if (pProperty->bIsMoving && pProperty->fBlendNormalsAmount <= 1.0f)
@@ -1206,6 +1278,12 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
     BSImageSpaceShader* pTargetShader = pTarget ? (BSImageSpaceShader*)(NiD3DShader*)pTarget->spShader : 0;
     WaterShaderDisplacement::bIsMoving = true;
     WaterShaderDisplacement::spRenderToNormalMap = apData->spSimNormalMap;
+#ifdef VIBLIVION
+    WaterShaderDisplacement::spWadingPrevHeightMap = apData->spPrevSimHeightMap;
+    WaterShaderDisplacement::fActiveWadingTimer = apData->fSimUpdateTimer;
+    WaterShaderDisplacement::bForceWadingStep = abRender;
+    WaterShaderDisplacement::bWadingSteppedThisPass = false;
+#endif
     if (!TESWaterSystem::bForceWaterSettings)
         WaterShaderDisplacement::fDamp = TESWaterSystem::pCurrentWaterType ? TESWaterSystem::pCurrentWaterType->Data.fDisplacementDampener : 10.0f;
     SetDeviceThreadMode(3);
@@ -1213,9 +1291,18 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
         (BSRenderedTexture*)apData->spSimHeightMap.m_pObject);
     SetDeviceThreadMode(2);
     apData->spSimHeightMap = WaterShaderDisplacement::pSource;
+#ifdef VIBLIVION
+    apData->spPrevSimHeightMap = WaterShaderDisplacement::spWadingPrevHeightMap;
+    apData->fSimUpdateTimer = WaterShaderDisplacement::fActiveWadingTimer;
+    WaterShaderDisplacement::spWadingPrevHeightMap = 0;
+    WaterShaderDisplacement::bForceWadingStep = false;
+    if (WaterShaderDisplacement::bWadingSteppedThisPass)
+        apData->fLastDisplaceOffset = WaterShaderDisplacement::fDisplaceOffset;
+#else
+    apData->fLastDisplaceOffset = WaterShaderDisplacement::fDisplaceOffset;
+#endif
     WaterShaderDisplacement::spRenderToNormalMap = 0;
     WaterShaderDisplacement::bIsMoving = false;
-    apData->fLastDisplaceOffset = WaterShaderDisplacement::fDisplaceOffset;
 }
 
 // GLOBAL PC1.2.1 0x00B06A2C XB1.2.1 0x82A704CC PC1.2 0x00B06A2C PC1.1 0x00AEF1F0 PC1.0 0x00AD84C0 XB1.0 ?. Name src: OR PDB
@@ -2088,9 +2175,16 @@ void TESWaterSystem::UpdateWaterSystem(NiCamera* apCamera, NiNode* apNode)
             {
                 if (pData->spSimHeightMap)
                     BSShaderManager::pTextureManager->ReturnRenderedTexture(pData->spSimHeightMap);
+#ifdef VIBLIVION
+                if (pData->spPrevSimHeightMap)
+                    BSShaderManager::pTextureManager->ReturnRenderedTexture(pData->spPrevSimHeightMap);
+#endif
                 if (pData->spSimNormalMap)
                     BSShaderManager::pTextureManager->ReturnRenderedTexture(pData->spSimNormalMap);
                 pData->spSimHeightMap = 0;
+#ifdef VIBLIVION
+                pData->spPrevSimHeightMap = 0;
+#endif
                 pData->spSimNormalMap = 0;
                 WadingWaterList.RemovePos(kPos);
                 TESWaterSystem::spWaterRoot->DetachChild((NiAVObject*)pData->pWadingWaterGeometry);
