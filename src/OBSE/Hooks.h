@@ -57,7 +57,7 @@ namespace OBSEHooks
     void ResolveStringArg(char* apString, UInt32 auiLen, ScriptLocals* apLocals);
 
     // TESSaveLoadGame: the .obse co-save next to each .ess.
-    void SaveGame(const char* apPath);
+    bool StageSaveGame(const char* apPath, const char* pendingPath);
     void PreLoadGame(const char* apPath);
     void LoadGame(const char* apPath);
     void PostLoadGame(bool abLoaded);

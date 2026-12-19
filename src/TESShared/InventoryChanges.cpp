@@ -3475,27 +3475,13 @@ SInt32 InventoryChanges::GetObjectCount(TESBoundObject* apObject)
     SInt32 icount = pContainer->GetObjectCount(apObject);
     if (icount < 0)
         icount = -icount;
-    BSSimpleList<ItemChange*>* pNode = pListofChanges;
-    bool bSearching = true;
-    while (pNode)
+    // A dropped item can retain a change entry and instance metadata even
+    // after the last copy is gone. Only the quantity changes the base count.
+    for (auto* node = pListofChanges; node; node = node->m_pkNext)
     {
-        if (!bSearching)
-            break;
-        ItemChange* pEntry = pNode->m_item;
-        if (pEntry && pEntry->pContainerObj == apObject)
-            bSearching = false;
-        else
-            pNode = pNode->m_pkNext;
-    }
-    if (pNode)
-    {
-        ItemChange* pEntry = pNode->m_item;
-        if (pEntry)
-        {
-            if (!icount && !pEntry->iNumber)
-                return 1;
-            icount += pEntry->iNumber;
-        }
+        ItemChange* entry = node->m_item;
+        if (entry && entry->pContainerObj == apObject)
+            return icount + entry->iNumber;
     }
     return icount;
 }

@@ -1589,7 +1589,7 @@ private:
 public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00464440 XB1.2.1 0x82176F18 PC1.2 0x00464470 PC1.1 0x0045E040 PC1.0 0x0045DFE0 XB1.0 ?.
-    void RevertCurrentChanges(bool abLoadingSaveGame);
+    void RevertCurrentChanges(bool abLoadingSaveGame, const NiTLargeArray<UInt32>* outgoingIDs = nullptr);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00459870 XB1.2.1 0x821884A8 PC1.2 0x00459860 PC1.1 0x00455A20 PC1.0 0x00455B00 XB1.0 ?.
     void PerformDeferredDeletions();

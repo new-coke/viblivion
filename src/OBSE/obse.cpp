@@ -103,10 +103,10 @@ SCRIPT_FUNCTION* OBSEHooks::GetFunctionByName(const char* apName)
 
 // TESSaveLoadGame (OBSE's Hooks_SaveLoad)
 
-void OBSEHooks::SaveGame(const char* apPath)
+bool OBSEHooks::StageSaveGame(const char* apPath, const char* pendingPath)
 {
 	_MESSAGE("DoSaveGameHook: %s", apPath);
-	Serialization::HandleSaveGame(apPath);
+	return Serialization::StageSaveGame(apPath, pendingPath);
 }
 
 void OBSEHooks::PreLoadGame(const char* apPath)

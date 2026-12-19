@@ -1121,7 +1121,8 @@ void SaveNewGame()
     {
         Interface::ShowText(GetLastError() ? sSaveFailed.uValue.str : sSaveSuccessful.uValue.str, 0, 1, -1.0f);
 #else
-    pSaveLoadGame->SaveGame(0, 0, false);
+    if (!pSaveLoadGame->SaveGame(0, 0, false))
+        return;
     if (Tile::GetMenuByClass(Interface::eSaveMenu))
     {
         Interface::ShowText(sSaveSuccessful.uValue.str, 0, 1, -1.0f);
@@ -1217,7 +1218,11 @@ void SaveMenu::ConfirmSaveOver()
                     delete pMessage;
 #else
                 pMenu->pSavePicture->Set(Tile::eVisible, 1.0f);
-                pSaveLoadGame->SaveGame(pNode->m_item, 0, false);
+                if (!pSaveLoadGame->SaveGame(pNode->m_item, 0, false))
+                {
+                    pMenu->bBusy = false;
+                    return;
+                }
 #endif
                 break;
             }

@@ -16,7 +16,7 @@ class IFileStream : public IDataStream
 
 		bool	Create(const char * name);
 
-		void	Close(void);
+		bool	Close(void);
 
 		HANDLE	GetHandle(void)	{ return theFile; }
 

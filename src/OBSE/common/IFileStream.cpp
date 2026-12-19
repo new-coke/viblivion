@@ -1,4 +1,5 @@
 #include "IPrefix.h"  // altered: the decomp build has no forced include; Browse dialogs removed
+#include <stdexcept>
 #include "IFileStream.h"
 #include "IDebugLog.h"
 #include "IErrors.h"
@@ -68,13 +69,11 @@ bool IFileStream::Create(const char * name)
 /**
  *	Closes the current file
  */
-void IFileStream::Close(void)
+bool IFileStream::Close(void)
 {
-	if(theFile)
-	{
-		CloseHandle(theFile);
-		theFile = NULL;
-	}
+	HANDLE file = theFile;
+	theFile = NULL;
+	return !file || file == INVALID_HANDLE_VALUE || CloseHandle(file);
 }
 
 void IFileStream::ReadBuf(void * buf, UInt32 inLength)
@@ -91,10 +90,11 @@ void IFileStream::WriteBuf(const void * buf, UInt32 inLength)
 	DWORD	bytesWritten;
 
 	// check for file expansion
-	if(streamOffset > streamLength)
-		SetEndOfFile(theFile);
+	if(streamOffset > streamLength && !SetEndOfFile(theFile))
+		throw std::runtime_error("could not extend file");
 
-	WriteFile(theFile, buf, inLength, &bytesWritten, NULL);
+	if (!WriteFile(theFile, buf, inLength, &bytesWritten, NULL) || bytesWritten != inLength)
+		throw std::runtime_error("incomplete file write");
 
 	streamOffset += bytesWritten;
 

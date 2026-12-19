@@ -5067,7 +5067,7 @@ void ExtraDataList::SetHeadTrackTargetExtra(TESObjectREFR* apRef)
         RemoveExtra(pheading, true);
     else if (apRef && pheading)
         pheading->pheadingtarget = apRef;
-    else
+    else if (apRef)
         AddExtra(new ExtraHeadingTarget(apRef));
 }
 

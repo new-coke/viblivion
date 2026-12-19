@@ -87,8 +87,7 @@ void NiFile::Seek(SInt32 iOffset, SInt32 iWhence)
             iOffset += m_uiPos - m_uiBufferReadSize;
         }
 
-        Flush();
-        m_bGood = fseek(m_pFile, iOffset, iWhence) == 0;
+        m_bGood = Flush() && fseek(m_pFile, iOffset, iWhence) == 0;
     }
 }
 

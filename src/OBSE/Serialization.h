@@ -38,7 +38,7 @@ UInt32	ReadRecordData(void * buf, UInt32 length);
 bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
 
 // internal event handlers
-void	HandleSaveGame(const char * path);
+bool    StageSaveGame(const char* path, const char* pendingPath);
 void	HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback PluginCallbacks::* callback = &PluginCallbacks::load);
 void	HandleDeleteGame(const char * path);
 void	HandleRenameGame(const char * oldPath, const char * newPath);
