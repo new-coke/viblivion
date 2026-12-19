@@ -222,6 +222,27 @@ static void AddRaceNameCandidates(char (*apCandidates)[128], UInt32& auiCount, T
             AddVoiceCandidate(apCandidates, auiCount, pSpaced);
     }
 }
+
+// Builds the voice file name the way retail does, with a bound: false when the name does not fit the buffer.
+static bool BuildVoicePath(char* acPath, size_t auiSize, const char* apDirPath, const char* apMPFileName,
+    const char* apRaceName, const char* apSexName, const char* apFileName, const char* apFileExt)
+{
+    SInt32 iLength = snprintf(acPath, auiSize, "%s\\%s\\%s\\%s%s%s.%s", apDirPath, apMPFileName, apRaceName,
+        *apSexName ? apSexName : "", *apSexName ? "\\" : "", apFileName, apFileExt);
+    return iLength >= 0 && (size_t)iLength < auiSize;
+}
+
+// Whether a voice file of the given extension is on disk. A test only: the path handed to the caller keeps the
+// sound extension, which is what LipSynchAnim::ChangeFilenameToLipSynch swaps for the animation file.
+static bool VoiceFileExists(const char* apDirPath, const char* apMPFileName, const char* apRaceName,
+    const char* apSexName, const char* apFileName, const char* apFileExt)
+{
+    char ptempPath[260];
+    if (!BuildVoicePath(ptempPath, sizeof(ptempPath), apDirPath, apMPFileName, apRaceName, apSexName, apFileName,
+        apFileExt))
+        return false;
+    return FileFinder::pFinder && FileFinder::pFinder->Exist(ptempPath, 0, 0, 0xFFFFFFFF) ? true : false;
+}
 #endif
 
 // Name & args & locals src: OR PDB.
@@ -236,9 +257,8 @@ bool TESResponse::TestAudioFullPath(BSStringT<char>& aFullPath, const char* apDi
     if (!apDirPath || !apMPFileName || !apRaceName || !apSexName || !apFileName || !apFileExt)
         return false;
     char ptempPath[260];
-    int iLength = snprintf(ptempPath, sizeof(ptempPath), "%s\\%s\\%s\\%s%s%s.%s", apDirPath, apMPFileName, apRaceName,
-        *apSexName ? apSexName : "", *apSexName ? "\\" : "", apFileName, apFileExt);
-    if (iLength < 0 || (size_t)iLength >= sizeof(ptempPath))
+    if (!BuildVoicePath(ptempPath, sizeof(ptempPath), apDirPath, apMPFileName, apRaceName, apSexName, apFileName,
+        apFileExt))
     {
         if (VoiceDebugEnabled())
             PortLog("voice: path too long for plugin \"%s\", race \"%s\", file \"%s\"\n", apMPFileName, apRaceName,
@@ -363,15 +383,20 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
             pRace->GetFormID(), pRace->GetFormEditorID(), pRace->GetFullName(), pVoiceRace->GetFormID(),
             pVoiceRace->GetFormEditorID(), pVoiceRace->GetFullName(), pActor->GetFormID());
     }
-    // The info's last plugin overrides its master, so every name is tried against that file first.
+    // The info's last plugin overrides its master, so every name is tried against that file first. Only a file
+    // the plugin list selects holds forms at run time, so an unselected name is not tried. GetActive is the
+    // wrong test here: it marks the save's active file, which is skipped when the compile indexes are built.
     TESFile* apPlugins[2];
     UInt32 uiPluginCount = 0;
-    apPlugins[uiPluginCount++] = plastFile;
-    if (pmasterFile && pmasterFile != plastFile)
+    if (plastFile->GetChecked())
+        apPlugins[uiPluginCount++] = plastFile;
+    if (pmasterFile && pmasterFile != plastFile && pmasterFile->GetChecked())
         apPlugins[uiPluginCount++] = pmasterFile;
-    // Keep the first valid built candidate as a non-null fallback (retail left the last tried path). This keeps
-    // subtitle/save code safe and lets SpeakSoundFunction fall back to timing by text length when audio is missing.
+    // Retail left the last tried name in the caller's path even when nothing was found. The first candidate that
+    // builds keeps it non-null: subtitle timing, save sizes and the lip file name all read it without testing.
+    // A folder that ships the animation but not the sound is the better guess for a silent line.
     BSStringT<char> kFallbackPath;
+    BSStringT<char> kLipPath;
     for (UInt32 uiPlugin = 0; uiPlugin < uiPluginCount; uiPlugin++)
     {
         const char* pmpfileName = apPlugins[uiPlugin]->GetFilename();
@@ -381,8 +406,15 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
         {
             bool bFound = TestAudioFullPath(aFullPath, XENON_DATA_ROOT "Data\\Sound\\Voice", pmpfileName,
                 pCandidates[uiCandidate], psexName, fileName.String(), pextension);
-            if (aFullPath.m_data && aFullPath.m_data[0] && (!kFallbackPath.m_data || !kFallbackPath.m_data[0]))
+            bool bPath = aFullPath.m_data && aFullPath.m_data[0];
+            if (bPath && (!kFallbackPath.m_data || !kFallbackPath.m_data[0]))
                 kFallbackPath = aFullPath;
+            // The name is kept with the sound extension it was tested with: ChangeFilenameToLipSynch swaps that
+            // extension itself, and a silent line ships the .lip file with no .mp3 beside it.
+            if (bPath && !bFound && (!kLipPath.m_data || !kLipPath.m_data[0]) &&
+                VoiceFileExists(XENON_DATA_ROOT "Data\\Sound\\Voice", pmpfileName, pCandidates[uiCandidate], psexName,
+                    fileName.String(), TESResponse::sFileTypeLip.StringMBCS()))
+                kLipPath = aFullPath;
             if (VoiceDebugEnabled())
                 PortLog("voice: %s plugin \"%s\" race \"%s\" file \"%s\"\n", bFound ? "hit" : "miss", pmpfileName,
                     pCandidates[uiCandidate], fileName.String());
@@ -394,19 +426,20 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
             }
         }
     }
-    if (kFallbackPath.m_data && kFallbackPath.m_data[0])
-    {
+    // A folder whose animation file is there but whose sound is not is the better guess for a silent line, so it
+    // wins over the first name that merely built. An empty string is never set here: BSStringT frees the buffer
+    // for a zero length, and the callers strlen, strcpy and save the path without testing it.
+    if (kLipPath.m_data && kLipPath.m_data[0])
+        aFullPath = kLipPath;
+    else if (kFallbackPath.m_data && kFallbackPath.m_data[0])
         aFullPath = kFallbackPath;
+    if (aFullPath.m_data && aFullPath.m_data[0])
+    {
         if (VoiceDebugEnabled())
             PortLog("voice: miss, fallback path \"%s\"\n", aFullPath.c_str());
     }
-    else
-    {
-        // Last resort: never leave a null path; callers may strlen/strcpy/save it.
-        aFullPath.Set("", 0);
-        if (VoiceDebugEnabled())
-            PortLog("voice: miss, no valid fallback path\n");
-    }
+    else if (VoiceDebugEnabled())
+        PortLog("voice: miss, no candidate path\n");
     return false;
 #else
     BSStringT<char> path;
