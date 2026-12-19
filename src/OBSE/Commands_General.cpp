@@ -342,23 +342,24 @@ class ModLocalDataManager
 	// data is stored as key:value pairs, key is string, value is a formID, number, or string
 
 public:
-	ArrayElement* Get(UInt8 modIndex, const char* key);
-	bool Set(UInt8 modIndex, const char* key, const ArrayElement& data);
-	bool Set(UInt8 modIndex, const char* key, ScriptToken* data, ExpressionEvaluator& eval);
-	bool Remove(UInt8 modIndex, const char* key);
-	ArrayID GetAllAsOBSEArray(UInt8 modIndex);
+	ArrayElement* Get(UInt32 modIndex, const char* key);
+	bool Set(UInt32 modIndex, const char* key, const ArrayElement& data);
+	bool Set(UInt32 modIndex, const char* key, ScriptToken* data, ExpressionEvaluator& eval);
+	bool Remove(UInt32 modIndex, const char* key);
+	ArrayID GetAllAsOBSEArray(UInt32 modIndex);
 
 	~ModLocalDataManager();
 private:
 	typedef std::map<const char*, ArrayElement*, bool (*)(const char*, const char*)> ModLocalData;
-	typedef std::map<UInt8, ModLocalData*> ModLocalDataMap;
+	typedef std::map<UInt32, ModLocalData*> ModLocalDataMap;
 
 	ModLocalDataMap m_data;
 };
 
 ModLocalDataManager s_modDataManager;
 
-ArrayElement* ModLocalDataManager::Get(UInt8 modIndex, const char* key)
+// <Modified from original>
+ArrayElement* ModLocalDataManager::Get(UInt32 modIndex, const char* key)
 {
 	ModLocalDataMap::iterator iter = m_data.find(modIndex);
 	if (iter != m_data.end() && iter->second) {
@@ -371,7 +372,8 @@ ArrayElement* ModLocalDataManager::Get(UInt8 modIndex, const char* key)
 	return NULL;
 }
 
-ArrayID ModLocalDataManager::GetAllAsOBSEArray(UInt8 modIndex)
+// <Modified from original>
+ArrayID ModLocalDataManager::GetAllAsOBSEArray(UInt32 modIndex)
 {
 	ArrayID id = g_ArrayMap.Create(kDataType_String, false, modIndex);
 	ModLocalDataMap::iterator iter = m_data.find(modIndex);
@@ -386,7 +388,8 @@ ArrayID ModLocalDataManager::GetAllAsOBSEArray(UInt8 modIndex)
 	return id;
 }
 
-bool ModLocalDataManager::Remove(UInt8 modIndex, const char* key)
+// <Modified from original>
+bool ModLocalDataManager::Remove(UInt32 modIndex, const char* key)
 {
 	ModLocalDataMap::iterator iter = m_data.find(modIndex);
 	if (iter != m_data.end() && iter->second) {
@@ -400,7 +403,8 @@ bool ModLocalDataManager::Remove(UInt8 modIndex, const char* key)
 	return false;
 }
 
-bool ModLocalDataManager::Set(UInt8 modIndex, const char* key, const ArrayElement& data)
+// <Modified from original>
+bool ModLocalDataManager::Set(UInt32 modIndex, const char* key, const ArrayElement& data)
 {
 	ArrayID dummy = 0;
 	if (key && !data.GetAsArray(&dummy)) {
@@ -426,7 +430,8 @@ bool ModLocalDataManager::Set(UInt8 modIndex, const char* key, const ArrayElemen
 	return false;
 }
 
-bool ModLocalDataManager::Set(UInt8 modIndex, const char* key, ScriptToken* data, ExpressionEvaluator& eval)
+// <Modified from original>
+bool ModLocalDataManager::Set(UInt32 modIndex, const char* key, ScriptToken* data, ExpressionEvaluator& eval)
 {
 	if (data) {
 		ArrayElement elem;

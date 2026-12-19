@@ -21,7 +21,8 @@ LoopManager* LoopManager::GetSingleton()
 	return localData.loopManager;
 }
 
-ArrayIterLoop::ArrayIterLoop(const ForEachContext* context, UInt8 modIndex) : m_modIndex(modIndex)
+// <Modified from original>
+ArrayIterLoop::ArrayIterLoop(const ForEachContext* context, UInt32 modIndex) : m_modIndex(modIndex)
 {
 	m_srcID = context->sourceID;
 	m_iterID = context->iteratorID;

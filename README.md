@@ -48,6 +48,29 @@ prefix of a Steam install. Elsewhere they go in the game folder. A folder an ear
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and VIBLIVION_USER_DIR
 overrides all of these.
 
+## Expanded plugin lists and saves
+
+The game reads classic saves and remaps forms when plugins change order. It keeps the classic save format
+through 254 active plugins when all filenames, global data and region weather fit the original limits.
+Larger lists, extended FormID handles, filenames over 255 bytes or more than 8,191 globals require version 1.
+More than 8,191 region weather entries require version 2. Keep a copy of your classic save before switching
+to an extended load order. Older builds and save editors may be unable to read the new formats.
+
+For OBSE scripts, iterate from 0 through `GetNumLoadedMods - 1` with `GetNthActiveModName`.
+`GetNthModName` takes a slot number and returns an empty string at the reserved slot 255.
+To look up a plugin form across sessions, save the defining plugin name and the six hexadecimal digits
+from `GetLocalFormIDString`, then pass both to `GetFormFromMod`. `GetFormIDString` and
+`GetRawFormIDString` return runtime IDs. Their `FE` handles can refer to different forms after a reload.
+
+## Generated Oblivion LOD and face textures
+
+The engine resolves generated assets automatically when plugins move. For object LOD it
+matches a mod's placed references in the world and cell, and can rebuild eligible distant
+placements from the active plugins. Face textures are looked up in the defining plugin's
+directory. Mod terrain meshes are checked against the active landscape, including flat tiles.
+For missing or ambiguous distant terrain, the engine caches a coarse tile built from that
+world's landscape elevations, vertex colors, and ground materials for the current session.
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

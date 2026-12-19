@@ -1,5 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FormComponentCollection.cpp).
 #include <ctype.h>
+#include <type_traits>
+#include <typeinfo>
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiGeometry.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
@@ -29,12 +31,21 @@
 #include "TESShared/TESDescription.h"
 #include "TESShared/TESEnchantableForm.h"
 #include "TESShared/TESFile.h"
+#include "TESShared/FormSourceFileIndex.h"
 #include "TESShared/TESForm.h"
 #include "TESShared/TESFullName.h"
 #include "TESShared/TESHealthForm.h"
 #include "TESShared/TESLeveledList.h"
 #include "TESShared/TESModel.h"
 #include "TESShared/TESModelList.h"
+#include "TESShared/TESObjectAPPA.h"
+#include "TESShared/TESObjectARMO.h"
+#include "TESShared/TESObjectBOOK.h"
+#include "TESShared/TESObjectCLOT.h"
+#include "TESShared/TESObjectWEAP.h"
+#include "TESShared/TESAmmo.h"
+#include "TESShared/TESNPC.h"
+#include "TESShared/TESSoulGem.h"
 #include "TESShared/TESObjectCELL.h"
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESProduceForm.h"
@@ -61,98 +72,88 @@ FormComponentCollection::FormComponentCollection()
     ClearFormComponentArray();
 }
 
+namespace
+{
+    template <class Component>
+    Component* FindComponent(TESForm* form)
+    {
+        return dynamic_cast<Component*>(form);
+    }
+
+    template <class Component, class Form>
+    std::enable_if_t<std::is_convertible<Form*, Component*>::value, Component*> FindComponent(Form* form)
+    {
+        return static_cast<Component*>(form);
+    }
+
+    template <class Component, class Form>
+    std::enable_if_t<!std::is_convertible<Form*, Component*>::value, Component*> FindComponent(Form*)
+    {
+        return nullptr;
+    }
+
+    template <class Form>
+    void FillComponents(BaseFormComponent* (&slots)[26], Form* form)
+    {
+        slots[0] = static_cast<TESForm*>(form);
+        slots[1] = FindComponent<TESAIForm>(form);
+        slots[2] = FindComponent<TESAnimation>(form);
+        slots[3] = FindComponent<TESActorBaseData>(form);
+        slots[4] = FindComponent<TESAttackDamageForm>(form);
+        slots[5] = FindComponent<TESAttributes>(form);
+        slots[6] = FindComponent<TESBipedModelForm>(form);
+        slots[7] = FindComponent<TESContainer>(form);
+        slots[8] = FindComponent<TESDescription>(form);
+        slots[9] = FindComponent<TESEnchantableForm>(form);
+        slots[10] = FindComponent<TESFullName>(form);
+        slots[11] = FindComponent<TESHealthForm>(form);
+        slots[12] = FindComponent<TESTexture>(form);
+        slots[13] = FindComponent<TESLeveledList>(form);
+        slots[14] = FindComponent<TESModel>(form);
+        slots[15] = FindComponent<TESProduceForm>(form);
+        slots[16] = FindComponent<TESQualityForm>(form);
+        slots[17] = FindComponent<TESRaceForm>(form);
+        slots[18] = FindComponent<TESScriptableForm>(form);
+        slots[19] = FindComponent<TESSpellList>(form);
+        slots[20] = FindComponent<TESUsesForm>(form);
+        slots[21] = FindComponent<TESValueForm>(form);
+        slots[22] = FindComponent<TESWeightForm>(form);
+        slots[23] = FindComponent<TESSoundFile>(form);
+        slots[24] = FindComponent<TESReactionForm>(form);
+        slots[25] = FindComponent<TESModelList>(form);
+    }
+
+    template <class Form>
+    void FillForRecordType(BaseFormComponent* (&slots)[26], TESForm* form)
+    {
+        // Record tags can also occur on subclasses or partially constructed
+        // objects. Only the exact C++ type has the known component layout.
+        if (typeid(*form) == typeid(Form))
+            FillComponents(slots, static_cast<Form*>(form));
+        else
+            FillComponents(slots, form);
+    }
+}
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x00466E80 XB1.2.1 0x8218D638 PC1.2 0x00466D20 PC1.1 0x00460B90 PC1.0 0x00460B30 XB1.0 ?.
 void FormComponentCollection::InitFormComponentArray(TESForm* apForm)
 {
-    ClearFormComponentArray();
-    for (SInt32 i = 0; i < 26; i++)
+    if (apForm && FormSourceFileIndex::current)
     {
-        switch (i)
+        switch (apForm->GetFormType())
         {
-        case 0:
-            pFCArray[0] = apForm;
-            break;
-        case 1:
-            this->pFCArray[1] = dynamic_cast<TESAIForm*>(apForm);
-            break;
-        case 3:
-            pFCArray[3] = dynamic_cast<TESActorBaseData*>(apForm);
-            break;
-        case 4:
-            pFCArray[4] = dynamic_cast<TESAttackDamageForm*>(apForm);
-            break;
-        case 5:
-            pFCArray[5] = dynamic_cast<TESAttributes*>(apForm);
-            break;
-        case 6:
-            pFCArray[6] = dynamic_cast<TESBipedModelForm*>(apForm);
-            break;
-        case 7:
-            pFCArray[7] = dynamic_cast<TESContainer*>(apForm);
-            break;
-        case 8:
-            pFCArray[8] = dynamic_cast<TESDescription*>(apForm);
-            break;
-        case 9:
-            pFCArray[9] = dynamic_cast<TESEnchantableForm*>(apForm);
-            break;
-        case 10:
-            pFCArray[10] = dynamic_cast<TESFullName*>(apForm);
-            break;
-        case 11:
-            pFCArray[11] = dynamic_cast<TESHealthForm*>(apForm);
-            break;
-        case 12:
-            pFCArray[12] = dynamic_cast<TESTexture*>(apForm);
-            break;
-        case 13:
-            pFCArray[13] = dynamic_cast<TESLeveledList*>(apForm);
-            break;
-        case 14:
-            pFCArray[14] = dynamic_cast<TESModel*>(apForm);
-            break;
-        case 15:
-            pFCArray[15] = dynamic_cast<TESProduceForm*>(apForm);
-            break;
-        case 16:
-            pFCArray[16] = dynamic_cast<TESQualityForm*>(apForm);
-            break;
-        case 17:
-            pFCArray[17] = dynamic_cast<TESRaceForm*>(apForm);
-            break;
-        case 18:
-            pFCArray[18] = dynamic_cast<TESScriptableForm*>(apForm);
-            break;
-        case 19:
-            pFCArray[19] = dynamic_cast<TESSpellList*>(apForm);
-            break;
-        case 20:
-            pFCArray[20] = dynamic_cast<TESUsesForm*>(apForm);
-            break;
-        case 21:
-            pFCArray[21] = dynamic_cast<TESValueForm*>(apForm);
-            break;
-        case 22:
-            pFCArray[22] = dynamic_cast<TESWeightForm*>(apForm);
-            break;
-        case 23:
-            pFCArray[23] = dynamic_cast<TESSoundFile*>(apForm);
-            break;
-        case 24:
-            pFCArray[24] = dynamic_cast<TESReactionForm*>(apForm);
-            break;
-        case 2:
-            pFCArray[2] = dynamic_cast<TESAnimation*>(apForm);
-            break;
-        case 25:
-            pFCArray[25] = dynamic_cast<TESModelList*>(apForm);
-            break;
-        default:
-            Warning("Case not setup for form component type %i in InitFormComponentArray().", i);
-            break;
+        case APPA_ID: return FillForRecordType<TESObjectAPPA>(pFCArray, apForm);
+        case ARMO_ID: return FillForRecordType<TESObjectARMO>(pFCArray, apForm);
+        case BOOK_ID: return FillForRecordType<TESObjectBOOK>(pFCArray, apForm);
+        case CLOT_ID: return FillForRecordType<TESObjectCLOT>(pFCArray, apForm);
+        case WEAP_ID: return FillForRecordType<TESObjectWEAP>(pFCArray, apForm);
+        case AMMO_ID: return FillForRecordType<TESAmmo>(pFCArray, apForm);
+        case NPC__ID: return FillForRecordType<TESNPC>(pFCArray, apForm);
+        case SLGM_ID: return FillForRecordType<TESSoulGem>(pFCArray, apForm);
         }
     }
+    FillComponents(pFCArray, apForm);
 }
 
 // FUNCTION PC1.2.1 F0x0060D0A0 XB1.2.1 ? PC1.2 F0x009569D0 PC1.1 F0x005287E0 PC1.0 F0x00463110 XB1.0 ?.

@@ -8,9 +8,9 @@
 //
 //	STVS - empty chunk indicating start of strings block
 //		STVR
-//			UInt8 modIndex
+//			modIndex (UInt8 in v0, UInt32 in v1 and v2)
 //			UInt32 stringID
-//			UInt16 length
+//			length in encoded bytes (UInt16 in v0/v1, UInt32 in v2)
 //			char data[length]
 //		[STVR]
 //		...
@@ -21,12 +21,12 @@
 class StringVar
 {
 	std::wstring data;
-	UInt8		owningModIndex;
+	UInt32		owningModIndex;
 	std::unique_ptr<const char[]> multibyte_ptr;
-	size_t	multibyte_len;
-	bool modified;
+	UInt32	multibyte_len = 0;
+	bool modified = true;
 public:
-	StringVar(const char* in_data, UInt32 in_refID);
+	StringVar(const char* in_data, UInt32 ownerSlot);
 
 	void		Set(const char* newString);
 	SInt32		Compare(char* rhs, bool caseSensitive);
@@ -41,9 +41,9 @@ public:
 	static UInt32	GetCharType(char ch);
 
 	std::string String();
-	const std::tuple<const char*, const UInt16>	GetCString();
+	std::tuple<const char*, UInt32>	GetCString();
 	UInt32		GetLength();
-	UInt8		GetOwningModIndex();	
+	UInt32		GetOwningModIndex();
 };
 
 enum {
@@ -61,7 +61,7 @@ public:
 	void Load(OBSESerializationInterface* intfc);
 	void Clean();
 
-	UInt32 Add(UInt8 varModIndex, const char* data, bool bTemp = false);
+	UInt32 Add(UInt32 varModIndex, const char* data, bool bTemp = false);
 };
 
 extern StringVarMap g_StringMap;

@@ -1198,8 +1198,9 @@ BSFileEntry* ArchiveManager::GetFileEntryForFile(ARCHIVE_TYPE_INDEX aeArchiveTyp
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0042EC70 XB1.2.1 0x82142530 PC1.2 0x0042E9D0 PC1.1 0x0042CDF0 PC1.0 0x0042CEA0 XB1.0 ?.
 void ArchiveManager::AddToFileList(BSSimpleList<const char*>* apFileNameList,
-    const char* apSearchName, const char* apBaseFilename, ARCHIVE_TYPE aeArchiveType)
+    const char* apSearchName, const char* apBaseFilename, ARCHIVE_TYPE aeArchiveType, bool* complete)
 {
+    if (complete) *complete = true;
     if (!pArchiveList)
         return;
 
@@ -1239,7 +1240,7 @@ void ArchiveManager::AddToFileList(BSSimpleList<const char*>* apFileNameList,
         {
             phashArray = ArchiveManager::AddArchiveToFileList(parchive,
                 excludedCount, phashArray, directoryHash, searchHash,
-                apFileNameList, pbaseFileName);
+                apFileNameList, pbaseFileName, complete);
         }
     }
 
@@ -1291,7 +1292,7 @@ BSHash** ArchiveManager::AddArchiveToFileList(Archive* apArchive,
     UInt32 aiNumFiles, BSHash** apHashArray,
     BSHash& arDirectoryHash,
     BSHash& arSearchHash, BSSimpleList<const char*>* apFileNameList,
-    const char* apBaseFilename)
+    const char* apBaseFilename, bool* complete)
 {
     apArchive->CriticalSectionEnter("ArchiveManager::AddArchiveToFileList");
     UInt32 idirectoryIndex;
@@ -1349,6 +1350,12 @@ BSHash** ArchiveManager::AddArchiveToFileList(Archive* apArchive,
                 {
                     const char* pfound = apArchive->GetFileString(
                         idirectoryIndex, fileIndex);
+                    if (!pfound)
+                    {
+                        // A hash-only directory can still satisfy exact file lookups.
+                        if (complete) *complete = false;
+                        continue;
+                    }
                     char* pfileName = new char[strlen(apBaseFilename) + strlen(pfound) + 1];
                     strcpy(pfileName, apBaseFilename);
                     strcat(pfileName, pfound);

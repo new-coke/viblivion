@@ -93,7 +93,7 @@ bool ExtractArgsEx(const ParamInfo* paramInfo, const char* scriptData, UInt32& s
 bool ExtractFormatStringArgs(UInt32 fmtStringPos, char* buffer, const ParamInfo* paramInfo, const char* scriptDataIn, UInt32& scriptDataOffset,
 	Script* scriptObj, ScriptEventList* eventList, UInt32 maxParams, ...);
 
-bool ExtractSetStatementVar(Script* script, ScriptEventList* eventList, const char* scriptDataIn, double* outVarData, UInt8* outModIndex = NULL);
+bool ExtractSetStatementVar(Script* script, ScriptEventList* eventList, const char* scriptDataIn, double* outVarData, UInt32* outModIndex = NULL);
 bool ExtractFormattedString(FormatStringArgs& args, char* buffer);
 
 struct OBSEStringVarInterface;
@@ -163,9 +163,10 @@ void ShowCompilerError(ScriptLineBuffer* lineBuf, const char* fmt, ...);
 
 // OBSE's DataHandler mod queries: load-order index <-> file name
 UInt32 GetActiveModCount();
+const char* GetNthActiveModName(UInt32 ordinal);
 const char* GetNthModName(UInt32 modIndex);	// "" if no file has that index
-UInt8 GetModIndexByName(const char* name);	// 0xFF if not loaded
-const char* GetModName(UInt8 modIndex);		// "Unknown" if no file has that index
+UInt32 GetModIndexByName(const char* name);	// PluginFormID::Invalid if not loaded
+const char* GetModName(UInt32 modIndex);		// "Unknown" if no file has that index
 
 Script* GetCurrentExecutingScript(void);
 ScriptEventList* GetCurrentExecutingScriptEventList(void);

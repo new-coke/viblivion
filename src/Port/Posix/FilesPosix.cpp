@@ -527,14 +527,13 @@ BOOL SetFileTime(HANDLE hFile, const FILETIME*, const FILETIME* a, const FILETIM
 #endif
 }
 
-BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION p)
+BOOL port::GetDescriptorFileInformation(int fd, const char* path, BY_HANDLE_FILE_INFORMATION* p)
 {
-    File* f = AsFile(hFile);
     struct stat s;
-    if (!f || fstat(f->iFd, &s))
+    if (fstat(fd, &s))
         return FALSE;
     memset(p, 0, sizeof(*p));
-    p->dwFileAttributes = Attributes(s, f->kPath.c_str());
+    p->dwFileAttributes = Attributes(s, path);
     port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, &p->ftCreationTime);
     port::UnixToFileTime(s.st_atim.tv_sec, s.st_atim.tv_nsec, &p->ftLastAccessTime);
     p->ftLastWriteTime = p->ftCreationTime;
@@ -545,6 +544,12 @@ BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION p)
     p->nFileIndexHigh = (DWORD)((ULONGLONG)s.st_ino >> 32);
     p->nFileIndexLow = (DWORD)s.st_ino;
     return TRUE;
+}
+
+BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION p)
+{
+    File* f = AsFile(hFile);
+    return f && port::GetDescriptorFileInformation(f->iFd, f->kPath.c_str(), p);
 }
 
 DWORD GetFileAttributesA(LPCSTR lpFileName)

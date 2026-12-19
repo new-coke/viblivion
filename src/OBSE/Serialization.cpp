@@ -308,45 +308,30 @@ UInt32 ReadRecordData(void * buf, UInt32 length)
 	return length;
 }
 
-bool ResolveRefID(UInt32 refID, UInt32 * outRefID)
+UInt32 ResolveModIndex(UInt32 index)
 {
-	UInt8	modID = refID >> 24;
+    if (s_preloading) return ResolveModIndexForPreload(index);
+    return pSaveLoadGame ? pSaveLoadGame->ResolveSavedPluginIndex(index) : PluginFormID::Invalid;
+}
 
-	// pass dynamic ids straight through
-	if(modID == 0xFF)
-	{
-		*outRefID = refID;
-		return true;
-	}
+// <Modified from original>
+UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth)
+{
+    // A legacy one-byte owner uses FF for dynamically created scripts even
+    // when the enclosing save's plugin list uses the experimental dense format.
+    return fieldWidth == 1 && index == 0xff ? PluginFormID::Created : ResolveModIndex(index);
+}
 
-	UInt8	loadedModID = 0xFF;
-	if (s_preloading)	// game->modRefIDTable not yet processed, use data from cosave
-	{
-		loadedModID = ResolveModIndexForPreload(modID);
-	}
-	else
-	{
-		TESSaveLoadGame	* game = pSaveLoadGame;
-		if(!game) 
-			return false;	// called at a bad time?
-
-		if(modID >= game->GetSavedPluginCount() || !game->GetFileIndexArray())
-		{
-			_MESSAGE("ResolveRefID: requested ID for a mod idx higher than referenced in savegame (%02X, max %02X)",
-				modID, game->GetSavedPluginCount());
-			return false;
-		}
-
-		loadedModID = game->GetFileIndexArray()[modID];
-	}
-
-	if(loadedModID == 0xFF) 
-		return false;	// unloaded
-
-	// fixup ID, success
-	*outRefID = (loadedModID << 24) | (refID & 0x00FFFFFF);
-
-	return true;
+bool ResolveRefID(UInt32 refID, UInt32* outRefID)
+{
+    if (!outRefID) return false;
+    if (s_preloading)
+        *outRefID = ResolveFormIDForPreload(refID);
+    else if (pSaveLoadGame)
+        *outRefID = pSaveLoadGame->ConvertNumericID(refID);
+    else
+        return false;
+    return *outRefID != 0 || (refID == 0 && ResolveModIndex(0) == 0);
 }
 
 // internal event handlers

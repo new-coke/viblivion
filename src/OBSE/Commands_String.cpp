@@ -57,6 +57,7 @@ static bool Cmd_sv_Set_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_sv_Destruct_Execute(COMMAND_ARGS)
 {
     // as of v0017 beta 2, sv_Destruct has 2 different usages:
@@ -68,7 +69,7 @@ static bool Cmd_sv_Destruct_Execute(COMMAND_ARGS)
     {
         result = 0;            //store zero in destructed string_var
         double strID = 0;
-        UInt8 modIndex = 0;
+        UInt32 modIndex = 0;
 
         if (ExtractSetStatementVar(scriptObj, eventList, arg1, &strID, &modIndex))
             g_StringMap.Delete(strID);
@@ -384,6 +385,14 @@ static bool Cmd_GetNthModName_Execute(COMMAND_ARGS)
 
 	AssignToStringVar(PASS_COMMAND_ARGS, modName);
 
+	return true;
+}
+
+static bool Cmd_GetNthActiveModName_Execute(COMMAND_ARGS)
+{
+	UInt32 ordinal;
+	const char* name = ExtractArgs(PASS_EXTRACT_ARGS, &ordinal) ? GetNthActiveModName(ordinal) : "";
+	AssignToStringVar(PASS_COMMAND_ARGS, name);
 	return true;
 }
 
@@ -821,6 +830,26 @@ static bool Cmd_GetFormIDString_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
+// GetFormIDString and GetRawFormIDString must keep returning runtime handles.
+static bool Cmd_GetLocalFormIDString_Execute(COMMAND_ARGS)
+{
+	TESForm* form = nullptr;
+	ExtractArgsEx(paramInfo, arg1, opcodeOffset, scriptObj, eventList, &form);
+	if (!form)
+		form = thisObj;
+
+	char str[7] = {};
+	if (form)
+	{
+		const auto key = PluginFormID::Decode(form->GetFormID());
+		if (key.slot != PluginFormID::Invalid)
+			sprintf_s(str, sizeof(str), "%06X", key.local);
+	}
+	AssignToStringVar(PASS_COMMAND_ARGS, str);
+	return true;
+}
+
 static bool Cmd_GetRawFormIDString_Execute(COMMAND_ARGS)
 {
 	ExpressionEvaluator eval(PASS_COMMAND_ARGS);
@@ -1188,6 +1217,10 @@ DEFINE_COMMAND(GetNthModName,
 			   1,
 			   kParams_OneInt);
 
+DEFINE_COMMAND(GetNthActiveModName,
+			   returns the active plugin name at a zero-based load-order position,
+			   0, 1, kParams_OneInt);
+
 DEFINE_COMMAND(GetName,
 			   returns the name of an object,
 			   0,
@@ -1276,6 +1309,7 @@ CommandInfo kCommandInfo_ActorValueToStringC =
 
 DEFINE_COMMAND(GetKeyName, returns the name of a key given a scan code, 0, 1, kParams_OneInt);
 DEFINE_COMMAND(AsciiToChar, returns a single character string given an ASCII code, 0, 1, kParams_OneInt);
+DEFINE_COMMAND(GetLocalFormIDString, returns the six hex digits of a local FormID for GetFormFromMod, 0, 1, kParams_OneOptionalInventoryObject);
 DEFINE_COMMAND(GetFormIDString, returns a formID of a form as a hex string, 0, 1, kParams_OneOptionalInventoryObject);
 DEFINE_COMMAND(NumToHex, returns a number as a hex string of the specified width, 0, 2, kParams_OneInt_OneOptionalInt);
 

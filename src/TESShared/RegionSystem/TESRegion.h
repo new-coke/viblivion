@@ -45,10 +45,16 @@ public:
     // Saves and loads fLastWeatherUpdate of every region.
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004A3020 XB1.2.1 0x821D1DB8 PC1.2 0x004A2E50 PC1.1 0x0049C070 PC1.0 0x0049C180 XB1.0 ?.
-    static void SaveGame();
+    struct SavedWeather { UInt32 regionID; float lastUpdate; };
+    static_assert(sizeof(SavedWeather) == 8, "A saved region has a 4-byte ID and timestamp");
+    static constexpr UInt32 LegacyMaxSavedWeatherRegions = (0xFFFFu - sizeof(UInt16)) / sizeof(SavedWeather);
+    // At the cap the serialized region entries occupy 8 MiB.
+    static constexpr UInt32 MaxSavedWeatherRegions = (8u * 1024 * 1024) / sizeof(SavedWeather);
+    static void RestoreWeather(const SavedWeather& weather);
+    static void SaveGame(SavedWeather* regions, UInt16 count);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004A2FF0 XB1.2.1 ? PC1.2 0x004A2E20 PC1.1 0x0049C040 PC1.0 0x0049C150 XB1.0 ?.
-    static UInt16 GetSaveSize();
+    static UInt32 GetSaveSize(UInt16 count);
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004A3100 XB1.2.1 0x821D1EC8 PC1.2 0x004A2F30 PC1.1 0x0049B940 PC1.0 0x0049BA50 XB1.0 ?.
     static void LoadGame();
