@@ -401,7 +401,7 @@ void BSFaceGenManager::RefreshMeshFromBaseMorphExtraData(NiTriBasedGeom* apGeom,
 }
 
 #ifdef VIBLIVION
-static NiGeometryData* s_apFaceChanged[64];
+static NiGeometryData* s_apFaceChanged[256];   // about 6 per head; when full, main waits for the render thread
 static UInt32 s_uiFaceChanged;
 void FaceGenHoldChanged(NiGeometryData* apData)
 {
