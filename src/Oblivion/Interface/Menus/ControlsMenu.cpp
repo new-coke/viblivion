@@ -1599,7 +1599,7 @@ static const char* const kapPadIcon[12] = {
     "Menus\\Icons\\icon_xbox_back.dds", "Menus\\Icons\\icon_xbox_forward.dds", "Menus\\Icons\\icon_xbox_ls.dds",
     "Menus\\Icons\\icon_xbox_rs.dds", "Menus\\Icons\\icon_xbox_lt.dds", "Menus\\Icons\\icon_xbox_rt.dds" };
 static const float kfTextRed = 117.0f, kfTextGreen = 59.0f, kfTextBlue = 33.0f;   // the menu's text colour
-// Text the game has no string for (the rest comes from its GMSTs).
+// Text the game has no string for (the rest comes from its GMSTs), overridable per LocalizedText.
 static const char* const kpPadHeader = "Controller";
 static const char* const kpJoyHeader = "Joystick";
 static const char* const kpPadDevice = "controller";
@@ -1608,6 +1608,22 @@ static const char* const kpClear = "Clear";
 static const char* const kpDeleteHint = "Delete clears the binding under the mouse.";
 static const char* const kpPadCancel = "Start or Esc: cancel";
 static const char* const kpKeysCancel = "Esc or B: cancel";
+
+// The game has no GMST for these labels: a language pack that defines the key in its
+// Data\Menus\strings.xml wins, the built-in English stays as fallback until one does.
+static const char* LocalizedText(const char* apKey, const char* apFallback)
+{
+    Tile* pStrings = InterfaceManager::Instance(false, true)->GetStringRoot();
+    const SInt32 iTrait = pStrings ? Tile::TextToTrait(apKey) : 0;
+    if (iTrait)
+    {
+        Tile::Value* pValue = pStrings->GetValue(iTrait);
+        const char* pText = pValue ? pValue->xString.String() : 0;
+        if (pText && *pText)
+            return pText;
+    }
+    return apFallback;
+}
 // Idle frames left to fit the columns: text widths settle a frame or two after the strings change.
 static SInt32 s_iFitFrames;
 static const SInt32 kaiStickDir[4] = { 0, 4, 6, 2 };   // forward, back, left, right as psJoystick's directions
@@ -1633,8 +1649,9 @@ static const char* GetDetectedControllerType()
     Controls* pControls = appMain->GetControls();
     const bool bPadPresent = pControls && pControls->GetJoystickCount() > 0;
     if (!bPadPresent)
-        return "No Controller";
-    return port::InputPadIsController(0) ? "Game Controller" : "Joystick Controller";
+        return LocalizedText("_nocontroller", "No Controller");
+    return port::InputPadIsController(0) ? LocalizedText("_gamecontroller", "Game Controller")
+        : LocalizedText("_joystickcontroller", "Joystick Controller");
 }
 #endif
 
@@ -1719,7 +1736,8 @@ void ControlsMenu::RefreshBindings()
     s_iFitFrames = 3;
 #ifdef VIBLIVION_SDL
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
-    pMenu->Set(Tile::eUser7, bGameController ? kpPadHeader : (pControls && pControls->GetJoystickCount() > 0 ? kpJoyHeader : kpPadHeader));
+    pMenu->Set(Tile::eUser7, bGameController ? LocalizedText("_padheader", kpPadHeader)
+        : (pControls && pControls->GetJoystickCount() > 0 ? LocalizedText("_joystickheader", kpJoyHeader) : LocalizedText("_padheader", kpPadHeader)));
     // Keep option-toggle labels in sync (also covers menu-open before first click).
     if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
@@ -1796,7 +1814,7 @@ void ControlsMenu::IdleBindings()
     {
         s_iPadState = iPadState;
         pMenu->Set(Tile::eUser15, GetDetectedControllerType());
-        pMenu->Set(Tile::eUser7, iPadState == 2 ? kpJoyHeader : kpPadHeader);
+        pMenu->Set(Tile::eUser7, iPadState == 2 ? LocalizedText("_joystickheader", kpJoyHeader) : LocalizedText("_padheader", kpPadHeader));
         if (pMenu->GetFloat(Tile::eUser0) != 2.0f && pTiles[7])   // page-1 button, not the binding table
             pTiles[7]->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);   // swap sticks needs a pad
         if (!s_bModLayout)
@@ -1919,14 +1937,14 @@ void ControlsMenu::BeginBinding(Tile* apCell)
     const char* pCancel;
     if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
     {
-        strncpy(acDevice, kpPadDevice, sizeof(acDevice) - 1);
-        pCancel = kpPadCancel;
+        strncpy(acDevice, LocalizedText("_paddevicename", kpPadDevice), sizeof(acDevice) - 1);
+        pCancel = LocalizedText("_padcancelhint", kpPadCancel);
     }
     else
     {
         _snprintf(acDevice, sizeof(acDevice) - 1, "%s / %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE]);
         _mbslwr((unsigned char*)acDevice);
-        pCancel = kpKeysCancel;
+        pCancel = LocalizedText("_keyscancelhint", kpKeysCancel);
     }
     acDevice[sizeof(acDevice) - 1] = 0;
     BSStringT<char> strInstructions;
@@ -1936,10 +1954,10 @@ void ControlsMenu::BeginBinding(Tile* apCell)
     {
         const bool drop = ShortcutForRow(row) >= MenuShortcuts::DropOne;
         if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
-            strInstructions.SPrintF("%s + %s  (%s)", drop ? "Right bumper or stick click" : "Bumper or stick click",
-                drop ? "Drop" : "Confirm", pCancel);
+            strInstructions.SPrintF("%s + %s  (%s)", drop ? LocalizedText("_rightdropaction", "Right bumper or stick click") : LocalizedText("_dropaction", "Bumper or stick click"),
+                drop ? LocalizedText("_dropverb", "Drop") : LocalizedText("_confirmverb", "Confirm"), pCancel);
         else
-            strInstructions.SPrintF("%s  (%s)", drop ? "Hold with Shift-click to drop." : "Hold on item or spell clicks.", pCancel);
+            strInstructions.SPrintF("%s  (%s)", drop ? LocalizedText("_shiftdrophint", "Hold with Shift-click to drop.") : LocalizedText("_holdclickhint", "Hold on item or spell clicks."), pCancel);
     }
     pTiles[eInstructions]->Set(Tile::eString, strInstructions.m_data);
     pActive = apCell;
@@ -2091,6 +2109,10 @@ bool ControlsMenu::Create()
                 pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
                 pSwapLook->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);   // same rule as the stick-swap button
             }
+            if (Tile* pSwapCaption = Tile::SearchForTileByName(pMenu->GetMenuTile(), "controls_swap_look_label"))
+                pSwapCaption->Set(Tile::eString, LocalizedText("_swaplookaxes", "Swap Look Axes:"));
+            if (Tile* pTypeCaption = Tile::SearchForTileByName(pMenu->GetMenuTile(), "controls_controller_type_label"))
+                pTypeCaption->Set(Tile::eString, LocalizedText("_controllertype", "Controller Type:"));
             if (pMenu->pTiles[7])
             {
                 // On = swapped: any move-left/right binding other than the default came from
@@ -2126,10 +2148,10 @@ bool ControlsMenu::Create()
         _snprintf(acKeys, sizeof(acKeys) - 1, "%s & %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE]);
         acKeys[sizeof(acKeys) - 1] = 0;
         pTile->Set(Tile::eUser6, acKeys);
-        pTile->Set(Tile::eUser7, kpPadHeader);
-        pTile->Set(Tile::eUser9, kpClear);
-        pTile->Set(Tile::eUser10, kpDeleteHint);
-        pTile->Set(Tile::eUser11, kpPadSensitivity);
+        pTile->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
+        pTile->Set(Tile::eUser9, LocalizedText("_clearcolumn", kpClear));
+        pTile->Set(Tile::eUser10, LocalizedText("_deletehint", kpDeleteHint));
+        pTile->Set(Tile::eUser11, LocalizedText("_padsensitivity", kpPadSensitivity));
         if (Tile* pPadSlider = s_bModLayout ? 0 : Tile::SearchForTileByID(pTile, PAD_SLIDER_ID))
         {
             float fRatio = fJoystickLookSensitivity.uValue.f / 0.002f;

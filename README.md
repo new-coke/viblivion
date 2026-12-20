@@ -67,6 +67,12 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bSwapJoystickLookAxes=0: swap horizontal and vertical look on a 4-axis legacy joystick
   that reports the two axes the other way round; the Controls menu's "Swap Look Axes" option writes it
+- The Controls menu's port-only texts (controller type row, "Controller Type", "Controller Sensitivity",
+  "Swap Look Axes", column headers and hints) take language-pack overrides from Data\Menus\strings.xml
+  keys (_nocontroller, _gamecontroller, _joystickcontroller, _controllertype, _padsensitivity,
+  _swaplookaxes, _padheader, _joystickheader, _clearcolumn, _deletehint, _padcancelhint, _keyscancelhint,
+  _paddevicename, _dropaction, _rightdropaction, _dropverb, _confirmverb, _shiftdrophint, _holdclickhint),
+  keeping the built-in English until a pack defines them
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
   full speed after 0.4 seconds; a time of 0 turns it off
