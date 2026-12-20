@@ -431,9 +431,8 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
     // Retail left the last tried name in the caller's path even when nothing was found. The first candidate that
     // builds is kept instead - the info's own plugin with the localized race name - because subtitle timing, the
     // save size and the lip file name all read that string without testing it, and it is the likeliest folder for
-    // a line this install cannot voice. A folder that ships the animation but not the sound is a better guess
-    // still, so it wins. Every probe stays on the stack and the caller's string is written once: a silent line
-    // tries a dozen names, and each copy would otherwise go through the form heap.
+    // a line this install cannot voice. Every probe stays on the stack and the caller's string is written once: a
+    // silent line tries a dozen names, and each copy would otherwise go through the form heap.
     char ptempPath[260];
     char ptestPath[260];
     char pFallbackPath[260] = "";
@@ -457,12 +456,6 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
             }
             if (!pFallbackPath[0])
                 memcpy(pFallbackPath, ptempPath, strlen(ptempPath) + 1);
-            // The name is kept with the sound extension it was tested with: ChangeFilenameToLipSynch swaps that
-            // extension itself, and a silent line ships the .lip file with no .mp3 beside it.
-            if (!bFound && !pLipPath[0] &&
-                VoicePathProbe(ptestPath, sizeof(ptestPath), pvoiceDir, pmpfileName, pCandidates[uiCandidate],
-                    psexName, pfileName, plipExtension))
-                memcpy(pLipPath, ptempPath, strlen(ptempPath) + 1);
             if (VoiceDebugEnabled())
                 PortLog("voice: %s plugin \"%s\" race \"%s\" file \"%s\"\n", bFound ? "hit" : "miss", pmpfileName,
                     pCandidates[uiCandidate], pfileName);
@@ -473,6 +466,25 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
                     PortLog("voice: %s\n", ptempPath);
                 return true;
             }
+        }
+    }
+    // Nothing played, so the fallbacks decide, in the order the loop above established: a folder that ships the
+    // animation wins over the first path that built. Asking in a second pass rather than inside that loop saves a
+    // disk probe for every name tried before the sound that exists, the normal case for a modded line voiced under
+    // its master. The name keeps the sound extension, as ChangeFilenameToLipSynch swaps that extension itself.
+    for (UInt32 uiPlugin = 0; uiPlugin < uiPluginCount && !pLipPath[0]; uiPlugin++)
+    {
+        const char* pmpfileName = apPlugins[uiPlugin]->GetFilename();
+        if (!pmpfileName || !*pmpfileName)
+            continue;
+        for (UInt32 uiCandidate = 0; uiCandidate < uiCandidateCount; uiCandidate++)
+        {
+            if (!VoicePathProbe(ptestPath, sizeof(ptestPath), pvoiceDir, pmpfileName, pCandidates[uiCandidate],
+                    psexName, pfileName, plipExtension))
+                continue;
+            if (BuildVoicePath(ptempPath, sizeof(ptempPath), pvoiceDir, pmpfileName, pCandidates[uiCandidate],
+                    psexName, pfileName, pextension))
+                memcpy(pLipPath, ptempPath, strlen(ptempPath) + 1);
         }
     }
     // An empty string is never set here: BSStringT frees the buffer for a zero length, and the callers strlen,
