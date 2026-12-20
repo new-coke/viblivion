@@ -1846,8 +1846,9 @@ void ControlsMenu::RefreshBindings()
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
     pMenu->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
     pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
-    // Keep option-toggle labels in sync (also covers menu-open before first click).
-    if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
+    // Keep option-toggle labels in sync (also covers menu-open before first click). A mod
+    // layout owns its own tile 200 caption and state, same as at the other write sites.
+    if (Tile* pSwapLook = !s_bModLayout ? Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID) : 0)
     {
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
         // Any pad drives the toggle, raw sticks included: the upstream scheme check only knows
