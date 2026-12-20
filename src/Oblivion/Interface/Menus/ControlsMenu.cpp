@@ -1884,11 +1884,16 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
     const float fGap = 42.0f;        // the template's column offsets: 6 + 12 + 24
     const float fMinDevice = 100.0f; // a device column never drops below this
     float fLabel = 160.0f;
+    bool bRows = false;      // the list has rows: empty (mod layouts) never re-arms the window
+    bool bMeasured = false;  // at least one action text has laid out
     for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = apList->xChildren.GetNext(node);
+        bRows = true;
         Tile* pLabel = pRow->GetChildByName("controls_template_label");
         float fNeed = pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f;
+        if (fNeed > 24.0f)
+            bMeasured = true;
         if (fNeed > fLabel)
             fLabel = fNeed;
     }
@@ -1910,7 +1915,7 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
             bChanged = true;
         }
     }
-    return bChanged;
+    return bChanged || (bRows && !bMeasured);   // rows present but texts not laid out yet: keep the window open
 }
 
 void ControlsMenu::IdleBindings()
