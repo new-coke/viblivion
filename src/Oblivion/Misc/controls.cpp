@@ -794,11 +794,10 @@ void Controls::ResetControlMap(SInt32 scheme)
 #ifdef VIBLIVION_SDL
         if (scheme == 3)
             SetRawJoystickDefaults();   // reset-all cleared the raw row: fill it with the fresh layout
-        // The controller row only ever gets the Xbox layout, and only from a Game Controller:
-        // retail's raw list would double-map a plain joystick that binds in its own column now.
-        // Any pad may sit at index 0, so test for a controller across all of them.
-        if (GetControllerPadIndex() >= 0)
-            SetXboxJoystickDefaults();
+        // The controller row only ever gets the Xbox layout: retail's raw list would double-map a
+        // plain joystick that binds in its own column now. Reset always restores it, as main did
+        // for its single pad row - the column is display-only until a Game Controller attaches.
+        SetXboxJoystickDefaults();
         return;
 #else
         cControlMap[2][9] = 0;
