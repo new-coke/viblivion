@@ -65,6 +65,8 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] bFSR=0: Switch only (on in the Switch preset, toggled in the Video menu): upscale a scaled scene with AMD FSR 1 instead of bilinear filtering
 - [Display] fFSRSharpness=0.2: Switch only: FSR sharpening in stops, 0 the sharpest
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
+- [Controls] bSwapJoystickLookAxes=0: swap horizontal and vertical look on a 4-axis legacy joystick
+  that reports the two axes the other way round; the Controls menu's "Swap Look Axes" option writes it
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
   full speed after 0.4 seconds; a time of 0 turns it off
