@@ -1743,6 +1743,7 @@ extern SettingT<INISettingCollection> fJoystickLookLRMult;
 extern SettingT<INISettingCollection> fJoystickMoveFBMult;
 extern SettingT<INISettingCollection> fJoystickMoveLRMult;
 extern SettingT<INISettingCollection> fJoystickLookSensitivity;
+extern SettingT<INISettingCollection> bSwapJoystickLookAxes;
 
 // An Xbox-layout pad with nothing bound (the shipped INI binds no joystick buttons) gets the 360 layout.
 #ifdef __SWITCH__
@@ -1801,6 +1802,7 @@ void Controls::SaveControls()
         pCollection->WriteSetting(Controls::fControlVersion);
 #ifdef VIBLIVION_SDL
         pCollection->WriteSetting(fJoystickLookSensitivity);   // the Controls menu's stick look slider
+        pCollection->WriteSetting(bSwapJoystickLookAxes);      // and the menu's raw-joystick look-axis swap
 #endif
         for (SInt32 i = 0; i < 0x1D; ++i)
         {
