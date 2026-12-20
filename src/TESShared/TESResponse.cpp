@@ -341,6 +341,10 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
     Actor* pActor = dynamic_cast<Actor*>(apSpeaker);
     if (!pActor)
         return false;
+    // GetFile reads the form's own source-file list, so a null owner faults before the test below it can report
+    // the miss. GetAudioFilename leaves the response name empty for a null owner, so nothing is lost by stopping.
+    if (!apOwnerInfo)
+        return false;
     TESFile* plastFile = apOwnerInfo->GetFile(-1);
     TESFile* pmasterFile = apOwnerInfo->GetFile(0);
     if (!plastFile && !pmasterFile)
