@@ -155,8 +155,10 @@ static void AddVoiceCandidate(char (*apCandidates)[128], UInt32& auiCount, const
     auiCount++;
 }
 
-// Turns an editor ID such as "DarkSeducer" into the spaced folder name "Dark Seducer".
-static bool NormalizeEditorID(const char* apEditorID, char* apBuffer, UInt32 auiBufferSize)
+// Turns an editor ID such as "DarkSeducer" into the spaced folder name "Dark Seducer". With abBreakAcronym an
+// acronym also breaks before the word it runs into, so "XXRace" gives "XX Race". The caller keeps the unbroken
+// spelling as a candidate of its own, which is why a wrong guess here costs a probe rather than the right name.
+static bool NormalizeEditorID(const char* apEditorID, char* apBuffer, UInt32 auiBufferSize, bool abBreakAcronym)
 {
     if (!apEditorID || !*apEditorID || !apBuffer || auiBufferSize < 2)
         return false;
@@ -174,6 +176,8 @@ static bool NormalizeEditorID(const char* apEditorID, char* apBuffer, UInt32 aui
             const char cPrev = p[-1];
             if ((cPrev >= 'a' && cPrev <= 'z') || (cPrev >= '0' && cPrev <= '9'))
                 bSpace = true;
+            else if (abBreakAcronym && cPrev >= 'A' && cPrev <= 'Z' && p[1] >= 'a' && p[1] <= 'z')
+                bSpace = true;
         }
         if (bSpace)
         {
@@ -190,7 +194,8 @@ static bool NormalizeEditorID(const char* apEditorID, char* apBuffer, UInt32 aui
     return uiOut > 0;
 }
 
-// Adds the names a race's voice folder may use: FULL as localized, then the editor ID raw and spaced.
+// Adds the names a race's voice folder may use: FULL as localized and with its spaces removed, then the editor ID
+// raw and in both spellings it splits into.
 static void AddRaceNameCandidates(char (*apCandidates)[128], UInt32& auiCount, TESRace* apRace)
 {
     if (!apRace)
@@ -201,13 +206,21 @@ static void AddRaceNameCandidates(char (*apCandidates)[128], UInt32& auiCount, T
     {
         char pUnspaced[128];
         UInt32 uiOut = 0;
-        for (const char* p = pFullName; *p && uiOut + 1 < sizeof(pUnspaced); p++)
+        bool bFits = true;
+        for (const char* p = pFullName; *p; p++)
         {
             if (*p == ' ' || *p == '\t')
                 continue;
+            // A name that would not fit is dropped rather than clipped: the clipped form is not a folder anybody
+            // ships, and AddVoiceCandidate rejects a name of 128 characters or more anyway.
+            if (uiOut + 1 >= sizeof(pUnspaced))
+            {
+                bFits = false;
+                break;
+            }
             pUnspaced[uiOut++] = *p;
         }
-        if (uiOut > 0)
+        if (bFits && uiOut > 0)
         {
             pUnspaced[uiOut] = 0;
             AddVoiceCandidate(apCandidates, auiCount, pUnspaced);
@@ -218,8 +231,13 @@ static void AddRaceNameCandidates(char (*apCandidates)[128], UInt32& auiCount, T
     if (pEditorID && *pEditorID)
     {
         char pSpaced[128];
-        if (NormalizeEditorID(pEditorID, pSpaced, sizeof(pSpaced)))
+        bool bSpaced = NormalizeEditorID(pEditorID, pSpaced, sizeof(pSpaced), false);
+        if (bSpaced)
             AddVoiceCandidate(apCandidates, auiCount, pSpaced);
+        char pBroken[128];
+        if (bSpaced && NormalizeEditorID(pEditorID, pBroken, sizeof(pBroken), true) &&
+            !SameVoiceName(pSpaced, pBroken))
+            AddVoiceCandidate(apCandidates, auiCount, pBroken);
     }
 }
 
