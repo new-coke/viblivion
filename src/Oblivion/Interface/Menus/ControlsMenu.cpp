@@ -1848,7 +1848,14 @@ void ControlsMenu::RefreshBindings()
     pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
     // Keep option-toggle labels in sync (also covers menu-open before first click).
     if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
+    {
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+        // Any pad drives the toggle, raw sticks included: the upstream scheme check only knows
+        // Game Controllers, so it would leave the button disabled (red) without one.
+        pSwapLook->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);
+    }
+    if (pTiles[7])
+        pTiles[7]->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);   // same rule as the swap-look button
 #endif
     if (bLeftMoves)
     {
