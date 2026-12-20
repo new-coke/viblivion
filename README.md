@@ -46,7 +46,7 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam Proton
 prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and VIBLIVION_USER_DIR
-overrides all of these. VIBLIVION_VOICE_DEBUG=1 enables voice path debug logging; unset or 0 keeps it quiet.
+overrides all of these.
 
 ## Settings
 
@@ -78,3 +78,9 @@ On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 - [Switch] bAutoResolution=1: 720p handheld, 1080p docked
 - [Switch] iRenderScale=100: percent of that resolution
 - [Switch] iHandheldGpuMHz=460: handheld GPU clock
+
+Environment variables the port reads, apart from developer-only ones:
+
+- VIBLIVION_USER_DIR: the folder holding saves, Oblivion.ini and Plugins.txt, in place of the one named above
+- VIBLIVION_VOICE_DEBUG=1: log each voice file the lookup tries and the one it chooses; unset or 0 keeps it quiet.
+  The log goes to the debugger on Windows (DebugView), to stderr on Linux and macOS, and to viblivion.log on Switch.
