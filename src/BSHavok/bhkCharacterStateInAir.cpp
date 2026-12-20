@@ -2,6 +2,7 @@
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCharacterStateInAir.h"
 #ifdef VIBLIVION
+#include "BSHavok/bhkWorld.h"
 #include <math.h>
 #endif
 #include <hkdynamics/world/hkWorld.h>
@@ -101,12 +102,16 @@ void bhkCharacterStateInAir::Update(bhkCharacterController& arInput)
         else
             fGain = arInput.GetJumpMoveGain();
 #ifdef VIBLIVION
-        // Scale per-step air steering/drag gain exponentially so midair deceleration matches the 1/60s reference step at any FPS.
+        // Scale per-step air steering/drag gain exponentially on real sub-60 FPS simulation ticks so midair
+        // responsiveness matches the 1/60 s reference step without touching PositionPlayer's 0.16 s settle loop (G-54).
         const float fRefStep = 1.0f / 60.0f;
-        if (arInput.StepInfo.m_deltaTime > 0.0f && fabsf(arInput.StepInfo.m_deltaTime - fRefStep) > 1e-6f
+        const float fDt = arInput.StepInfo.m_deltaTime;
+        const float fSimStep = bhkWorld::QSimStep();
+        if (bhkWorld::InSimulationTick() && fDt > fRefStep + 1e-6f
+            && (fabsf(fDt - fSimStep) <= 1e-4f || fabsf(2.0f * fDt - fSimStep) <= 1e-4f)
             && fGain > 0.0f && fGain < 1.0f)
         {
-            fGain = 1.0f - powf(1.0f - fGain, arInput.StepInfo.m_deltaTime / fRefStep);
+            fGain = 1.0f - powf(1.0f - fGain, fDt / fRefStep);
         }
 #endif
         hkCharacterMovementUtil::hkMovementUtilInput muInput;

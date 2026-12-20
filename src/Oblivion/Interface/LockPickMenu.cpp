@@ -295,6 +295,32 @@ void LockPickMenu::DoIdle()
         QuitClicked();
     iLastFrame = iCurrentTime;
     this->iCurrentTime = appTimer.GetTime();
+#ifdef VIBLIVION
+    // Accumulate display frame time in float milliseconds and step vertical pick/tumbler physics at fixed 60 Hz
+    // (1000 / 60 ms) increments so Symplectic Euler apex height, 47 ms first-frame impulse, and sweet-spot pause
+    // windows stay identical to 60 FPS from 15 Hz to 1000+ Hz, then linearly interpolate tiles by fInterpAlpha.
+    const float kFixedStepMs = 1000.0f / 60.0f;
+    float fDispMs = appTimer.GetDisplaySeconds() * 1000.0f;
+    if (!(fDispMs >= 0.0f))
+        fDispMs = 0.0f;
+    else if (fDispMs > 100.0f)
+        fDispMs = 100.0f;
+    fFrameElapsedMs = fDispMs;
+    fStepAccumMs += fDispMs;
+    uiPendingSubSteps = 0;
+    while (fStepAccumMs >= kFixedStepMs && uiPendingSubSteps < 6u)
+    {
+        fStepAccumMs -= kFixedStepMs;
+        ++uiPendingSubSteps;
+    }
+    if (fStepAccumMs >= kFixedStepMs)
+        fStepAccumMs = 0.0f;
+    fInterpAlpha = fStepAccumMs / kFixedStepMs;
+    if (fInterpAlpha < 0.0f)
+        fInterpAlpha = 0.0f;
+    else if (fInterpAlpha > 1.0f)
+        fInterpAlpha = 1.0f;
+#endif
     switch (LockPick.iPickState)
     {
     case 1:
@@ -432,12 +458,131 @@ LockPickMenu::LockPickMenu()
     bClose = false;
     bAutoAttempt = false;
     bAlarm = false;
+#ifdef VIBLIVION
+    fFrameElapsedMs = 0.0f;
+    fStepAccumMs = 0.0f;
+    fInterpAlpha = 0.0f;
+    uiPendingSubSteps = 0;
+    fPrevPickYPos = 0.0f;
+    for (int i = 0; i < 5; ++i)
+    {
+        afPrevTumblerAnimTime[i] = 0.0f;
+        afTumblerUpElapsedMs[i] = 0.0f;
+    }
+#endif
 }
+
+#ifdef VIBLIVION
+void LockPickMenu::TryNudgeCurrentTumbler(bool abRumble)
+{
+    if (!(0.0f < LockPick.fPickYPos) || LockPick.iMouseCurrentTumbler < 0 || LockPick.iMouseCurrentTumbler >= 5)
+        return;
+    Tumbler& rCur = Lock.Tumblers[LockPick.iMouseCurrentTumbler];
+    if (0.0f == rCur.fCurrentVelY && !rCur.bTumbling && !rCur.bSolved)
+    {
+        LockSound("UILockTumblerNudge");
+        if (abRumble)
+            appMain->GetControls()->RumbleIfEnabled(0.5f, 0.5f, 100);
+        VaryTumbler(LockPick.iMouseCurrentTumbler);
+        if (rCur.psoundHand && !rCur.psoundHand->IsPlaying())
+            rCur.psoundHand->Play(true);
+        rCur.fCurrentVelY = rCur.fInitialTumblerVelY;
+        rCur.bFirstFrame = 1;
+        rCur.fAnimTime = 0.0f;
+        afPrevTumblerAnimTime[LockPick.iMouseCurrentTumbler] = 0.0f;
+        afTumblerUpElapsedMs[LockPick.iMouseCurrentTumbler] = 0.0f;
+        rCur.bTumbling = 1;
+        rCur.pTumblerTile->Set(Tile::eUser0, 1.0f);
+        rCur.pTumblerTile->UpdateChildren(0);
+    }
+}
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005B0830 XB1.2.1 0x823225C0 PC1.2 0x005B0780 PC1.1 0x005A2680 PC1.0 0x005A2860 XB1.0 ?.
 void LockPickMenu::TumblerOffset()
 {
+#ifdef VIBLIVION
+    const float kFixedStepMs = 1000.0f / 60.0f;
+    for (UInt32 uiStep = 0; uiStep < uiPendingSubSteps; ++uiStep)
+    {
+        for (SInt32 i = 0; i < 5; ++i)
+        {
+            Tumbler& kTumbler = Lock.Tumblers[i];
+            afPrevTumblerAnimTime[i] = kTumbler.fAnimTime;
+            if (kTumbler.bTumbling == 1)
+            {
+                if (!kTumbler.bSolved)
+                {
+                    if (kTumbler.iUpTimer == -1)
+                    {
+                        const float fStepTime = (kTumbler.bFirstFrame == 1) ? 47.0f : kFixedStepMs;
+                        kTumbler.fCurrentVelY -= kTumbler.fTumblerGravity * fStepTime;
+                        kTumbler.fAnimTime += Lock.fAnimMax * kTumbler.fCurrentVelY * fStepTime;
+                        kTumbler.bFirstFrame = 0;
+                    }
+                    if (kTumbler.fAnimTime > Lock.fAnimMax)
+                    {
+                        if (kTumbler.iUpTimer == -1)
+                        {
+                            kTumbler.fCurrentVelY = 0.0f;
+                            kTumbler.iUpTimer = 0;
+                            afTumblerUpElapsedMs[i] = 0.0f;
+                            LockSound("UILockClickNow");
+                        }
+                        else
+                        {
+                            afTumblerUpElapsedMs[i] += kFixedStepMs;
+                            if (afTumblerUpElapsedMs[i] > (float)kTumbler.iPauseTime)
+                            {
+                                kTumbler.fAnimTime = Lock.fAnimMax;
+                                afPrevTumblerAnimTime[i] = Lock.fAnimMax;
+                                kTumbler.iUpTimer = -1;
+                            }
+                        }
+                    }
+                    else if (kTumbler.fAnimTime <= 0.0f)
+                    {
+                        if (kTumbler.psoundHand && kTumbler.psoundHand->IsPlaying())
+                            kTumbler.psoundHand->Stop();
+                        kTumbler.fAnimTime = 0.0f;
+                        afPrevTumblerAnimTime[i] = 0.0f;
+                        kTumbler.bTumbling = 0;
+                        kTumbler.fCurrentVelY = 0.0f;
+                    }
+                }
+                else
+                {
+                    kTumbler.fAnimTime += kTumbler.fInitialTumblerVelY * kFixedStepMs;
+                    if (kTumbler.fAnimTime > Lock.fAnimMax)
+                        kTumbler.fAnimTime = Lock.fAnimMax;
+                }
+            }
+            else if (!kTumbler.bSolved)
+            {
+                kTumbler.fCurrentVelY = 0.0f;
+                afPrevTumblerAnimTime[i] = kTumbler.fAnimTime;
+            }
+        }
+    }
+    for (SInt32 i = 0; i < 5; ++i)
+    {
+        Tumbler& kTumbler = Lock.Tumblers[i];
+        float fRenderAnim = kTumbler.fAnimTime;
+        if (fRenderAnim > Lock.fAnimMax)
+            fRenderAnim = Lock.fAnimMax;
+        if (kTumbler.bTumbling == 1 && kTumbler.iUpTimer == -1)
+        {
+            const float fPrevClamped
+                = afPrevTumblerAnimTime[i] > Lock.fAnimMax ? Lock.fAnimMax : afPrevTumblerAnimTime[i];
+            fRenderAnim = fPrevClamped + (fRenderAnim - fPrevClamped) * fInterpAlpha;
+        }
+        Tile3D* p3dtile = dynamic_cast<Tile3D*>(kTumbler.pTumblerTile);
+        if (p3dtile)
+            p3dtile->SetTime(fRenderAnim);
+    }
+    return;
+#else
     UInt32 uiElapsed = iCurrentTime - iLastFrame;
     UInt32 iDeltaTime;
     if (uiElapsed > 100)
@@ -497,6 +642,7 @@ void LockPickMenu::TumblerOffset()
         if (p3dtile)
             p3dtile->SetTime(kTumbler.fAnimTime);
     }
+#endif
 }
 
 // Name src: OR PDB.
@@ -506,6 +652,9 @@ void LockPickMenu::DropTumblers()
     LockPick.iPickState = 4;
     LockPick.fCurrentVelY = 0.0f;
     LockPick.fPickYPos = 0.0f;
+#ifdef VIBLIVION
+    fPrevPickYPos = 0.0f;
+#endif
     if (!Lock.Tumblers[LockPick.iMouseCurrentTumbler].bSolved)
         Lock.Tumblers[LockPick.iMouseCurrentTumbler].fCurrentVelY = -Lock.fTumblerFallVel;
     SInt32 numLeftUp;
@@ -536,6 +685,10 @@ void LockPickMenu::DropTumblers()
             rTumbler.bFirstFrame = 1;
             rTumbler.fCurrentVelY = -Lock.fTumblerFallVel;
             rTumbler.iUpTimer = -1;
+#ifdef VIBLIVION
+            afPrevTumblerAnimTime[i] = rTumbler.fAnimTime;
+            afTumblerUpElapsedMs[i] = 0.0f;
+#endif
             if (rTumbler.psoundHand && !rTumbler.psoundHand->IsPlaying())
                 rTumbler.psoundHand->Play(true);
         }
@@ -867,6 +1020,69 @@ void LockPickMenu::SetPickPosition()
     pcontrols->GetMouseAxis(1);
     SInt32 iDeltaY = pcontrols->GetMouseAxis(2);
 #endif
+#ifdef VIBLIVION
+    const float kFixedStepMs = 1000.0f / 60.0f;
+    const float fSlideMs = fFrameElapsedMs;
+    if (LockPick.fCurrentVelY == 0.0 && LockPick.fPickYPos == 0.0f)
+    {
+        const float fCenter = (float)Lock.Tumblers[LockPick.iMouseCurrentTumbler].iTumblerCenter;
+        float fDiff = fCenter - LockPick.fPickXPos;
+        float fDist = (float)fabs((double)fDiff);
+        const float fSpacing = (float)Lock.Tumblers[1].iTumblerCenter - (float)(SInt32)Lock.Tumblers[0].iTumblerCenter;
+        if (fDist > 4.0f)
+        {
+            LockPick.bPickScrapeSound = false;
+            float fStepX = (float)(fSpacing / 300.0 * (double)fSlideMs);
+            if (fStepX > fDist)
+                fStepX = fDist;
+            LockPick.fPickXPos += (LockPick.fPickXPos < fCenter) ? fStepX : -fStepX;
+        }
+        else if (fDist > 1.0f)
+        {
+            LockPick.bPickScrapeSound = false;
+            float fStepX = (float)(fSpacing / 900.0 * (double)fSlideMs);
+            if (fStepX > fDist)
+                fStepX = fDist;
+            LockPick.fPickXPos += (LockPick.fPickXPos < fCenter) ? fStepX : -fStepX;
+        }
+        else
+        {
+            LockPick.bPickScrapeSound = true;
+        }
+        LockPick.pPick->Set(Tile::eUser2, LockPick.fPickXPos);
+    }
+    if (iDeltaY < -3 && LockPick.fCurrentVelY == 0.0f && LockPick.fPickYPos == 0.0f
+        && (float)fabs(LockPick.fPickXPos - Lock.Tumblers[LockPick.iMouseCurrentTumbler].iTumblerCenter) <= 3.0f)
+    {
+        LockPick.fCurrentVelY = LockPick.fInitialVelY;
+        fPrevPickYPos = 0.0f;
+    }
+    else
+    {
+        for (UInt32 uiStep = 0; uiStep < uiPendingSubSteps; ++uiStep)
+        {
+            fPrevPickYPos = LockPick.fPickYPos;
+            if (LockPick.fCurrentVelY != 0.0f || LockPick.fPickYPos > 0.0f)
+            {
+                LockPick.fCurrentVelY -= LockPick.fPickGravity * kFixedStepMs;
+                LockPick.fPickYPos += LockPick.fCurrentVelY * kFixedStepMs;
+                if (LockPick.fPickYPos < 0.0f)
+                {
+                    LockPick.fCurrentVelY = 0.0f;
+                    LockPick.fPickYPos = 0.0f;
+                }
+#ifdef VIBLIVION_SDL
+                const bool bRumble = PAD_UI() != 0;
+#else
+                const bool bRumble = false;
+#endif
+                TryNudgeCurrentTumbler(bRumble);
+            }
+        }
+    }
+    const float fRenderPickY = fPrevPickYPos + (LockPick.fPickYPos - fPrevPickYPos) * fInterpAlpha;
+    LockPick.pPick->Set(Tile::eUser3, 290.0f - fRenderPickY);
+#else
     UInt32 uiElapsed = iCurrentTime - iLastFrame;
     UInt32 iDeltaTime = uiElapsed > 100 ? 100 : uiElapsed;
     if (LockPick.fCurrentVelY == 0.0 && LockPick.fPickYPos == 0.0f)
@@ -911,6 +1127,7 @@ void LockPickMenu::SetPickPosition()
         }
     }
     LockPick.pPick->Set(Tile::eUser3, (float)(0x122 - (SInt32)LockPick.fPickYPos));
+#endif
 }
 
 // Picks the tumbler under the cursor and nudges the current one when the pick touches it.
@@ -981,6 +1198,10 @@ void LockPickMenu::UpdatePadTumblerPosition()
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].fCurrentVelY = Lock.Tumblers[LockPick.iMouseCurrentTumbler].fInitialTumblerVelY;
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].bFirstFrame = 1;
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].fAnimTime = 0.0f;
+#ifdef VIBLIVION
+                    afPrevTumblerAnimTime[LockPick.iMouseCurrentTumbler] = 0.0f;
+                    afTumblerUpElapsedMs[LockPick.iMouseCurrentTumbler] = 0.0f;
+#endif
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].bTumbling = 1;
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].pTumblerTile->Set(Tile::eUser0, 1.0f);
                     Lock.Tumblers[LockPick.iMouseCurrentTumbler].pTumblerTile->UpdateChildren(0);
@@ -1066,6 +1287,10 @@ void LockPickMenu::UpdateTumblerPosition()
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].fCurrentVelY = Lock.Tumblers[LockPick.iMouseCurrentTumbler].fInitialTumblerVelY;
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].bFirstFrame = 1;
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].fAnimTime = 0.0f;
+#ifdef VIBLIVION
+                afPrevTumblerAnimTime[LockPick.iMouseCurrentTumbler] = 0.0f;
+                afTumblerUpElapsedMs[LockPick.iMouseCurrentTumbler] = 0.0f;
+#endif
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].bTumbling = 1;
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].pTumblerTile->Set(Tile::eUser0, 1.0f);
                 Lock.Tumblers[LockPick.iMouseCurrentTumbler].pTumblerTile->UpdateChildren(0);
@@ -1165,6 +1390,10 @@ Tile* LockPickMenu::Create(TESObjectREFR* apTarget)
             if (paudioManager)
                 pme->Lock.Tumblers[i].psoundHand = paudioManager->GetSoundHandleByEditorName("UILockTumblerMoveLP", 0x31, true);
             pme->Lock.Tumblers[i].iUpTimer = -1;
+#ifdef VIBLIVION
+            pme->afPrevTumblerAnimTime[i] = pme->Lock.Tumblers[i].fAnimTime;
+            pme->afTumblerUpElapsedMs[i] = 0.0f;
+#endif
         }
         pme->Lock.Tumblers[0].iTumblerCenter = (SInt32)pme->LockPick.pPick->GetFloat(Tile::eUser11);
         pme->Lock.Tumblers[1].iTumblerCenter = (SInt32)pme->LockPick.pPick->GetFloat(Tile::eUser12);

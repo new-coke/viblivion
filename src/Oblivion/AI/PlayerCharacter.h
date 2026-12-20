@@ -1216,6 +1216,12 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00660130 XB1.2.1 0x82419248 PC1.2 0x0065FBE0 PC1.1 0x0064CD50 PC1.0 0x0064CFE0 XB1.0 ?.
     void UpdateArmRotation();
+#ifdef VIBLIVION
+    static float QFirstPersonArmFollowPercent();
+    static bool QAutoVanityMode();
+    static UInt32 QChaseSnapSeq();
+    static void NotifyChaseSnap();
+#endif
     // Sets the telekinesis range from the active spell or the equipped weapon.
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00662DA0 XB1.2.1 0x824216C0 PC1.2 0x00662850 PC1.1 0x0064F3B0 PC1.0 0x0064F640 XB1.0 ?.

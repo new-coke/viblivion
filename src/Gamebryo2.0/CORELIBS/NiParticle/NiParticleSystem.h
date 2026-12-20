@@ -125,6 +125,9 @@ public:
     // Name & args & locals src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 0x007498F0 XB1.2.1 0x826409E8 PC1.2 0x0090EF00 PC1.1 0x0072FD00 PC1.0 0x0072FF10 XB1.0 ?.
     virtual void Do_UpdateSystem(float fTime);
+#ifdef VIBLIVION
+    float GetLastUpdateTime() const { return m_fLastTime; }  // PSysFrameLead (NiPSysUpdateCtlr.h)
+#endif
     // No user destructor: the deleting destructor (0x74ECF0) stores no vtable (compiler-generated).
 
     // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (NiIsKindOf -> NiPSysData::IsKindOf; +&; +::ms_RTTI).

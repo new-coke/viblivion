@@ -536,6 +536,140 @@ bool BSShaderManager::bVisibleShadowVolumes;
 
 // GLOBAL PC1.2.1 0x00B2D80C XB1.2.1 0x82A50C78 PC1.2 0x00B286BC PC1.1 0x00AE7B38 PC1.0 0x00AD2528 XB1.0 ?. Name src: FNV PDB
 float ParticleShader::fFOVAdjust = 1.0f;
+#ifdef VIBLIVION
+float ParticleShader::fTimerOffset = 0.0f;
+float ParticleShader::fInterpAlpha = 1.0f;
+namespace
+{
+    float s_fRtSimFOVAdjust = 1.0f;
+    float s_fRtSimPrecipTimer = 10.0f;
+    float s_afRtSimCloudScroll[2] = {0.0f, 0.0f};
+    thread_local bool s_bIsRenderThread = false;
+    thread_local bool s_bHasPresentationFOV = false;
+    thread_local float s_fPresentationFOVAdjust = 1.0f;
+    thread_local bool s_bHasPresentationSky = false;
+    thread_local float s_fPresentationPrecipTimer = 10.0f;
+    thread_local float s_afPresentationCloudScroll[2] = {0.0f, 0.0f};
+    thread_local bool s_bHasPresentationParticle = false;
+    thread_local float s_fPresentationTimerOffset = 0.0f;
+    thread_local float s_fPresentationInterpAlpha = 1.0f;
+}
+
+float ParticleShader::ComputeFOVAdjust(float afFOV)
+{
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    afFOV = afFOV * 0.5 * 0.01745329238474369;
+#else
+    afFOV *= 0.5f;
+    afFOV *= 0.01745329238474369f;
+#endif
+    float s = sin(afFOV);
+    float c = cos(afFOV);
+    float t = s / c;
+    float s2 = sin(0.6544984579086304);
+    float c2 = cos(0.6544984579086304);
+    return t / (s2 / c2);
+}
+
+void ParticleShader::MarkCurrentThreadAsRenderThread(bool abIsRenderThread)
+{
+    s_bIsRenderThread = abIsRenderThread;
+}
+
+void ParticleShader::SnapshotRenderThreadFOV()
+{
+    s_fRtSimFOVAdjust = ParticleShader::fFOVAdjust;
+}
+
+void ParticleShader::SetPresentationFOV(float afFOV)
+{
+    s_fPresentationFOVAdjust = ComputeFOVAdjust(afFOV);
+    s_bHasPresentationFOV = true;
+}
+
+void ParticleShader::ClearPresentationFOV()
+{
+    s_bHasPresentationFOV = false;
+}
+
+float ParticleShader::GetEffectiveFOVAdjust()
+{
+    if (s_bHasPresentationFOV)
+        return s_fPresentationFOVAdjust;
+    if (s_bIsRenderThread)
+        return s_fRtSimFOVAdjust;
+    return ParticleShader::fFOVAdjust;
+}
+
+void ParticleShader::SnapshotRenderThreadSky(float afPrecip, float afCloud0, float afCloud1)
+{
+    s_fRtSimPrecipTimer = afPrecip;
+    s_afRtSimCloudScroll[0] = afCloud0;
+    s_afRtSimCloudScroll[1] = afCloud1;
+}
+
+void ParticleShader::SetPresentationSky(float afPrecip, float afCloud0, float afCloud1)
+{
+    s_fPresentationPrecipTimer = afPrecip;
+    s_afPresentationCloudScroll[0] = afCloud0;
+    s_afPresentationCloudScroll[1] = afCloud1;
+    s_bHasPresentationSky = true;
+}
+
+void ParticleShader::ClearPresentationSky()
+{
+    s_bHasPresentationSky = false;
+}
+
+float ParticleShader::GetEffectivePrecipTimer(float afLive)
+{
+    if (s_bHasPresentationSky)
+        return s_fPresentationPrecipTimer;
+    if (s_bIsRenderThread)
+        return s_fRtSimPrecipTimer;
+    return afLive;
+}
+
+float ParticleShader::GetEffectiveCloudScroll(UInt32 auiLayer, float afLive)
+{
+    const UInt32 uiIdx = auiLayer < 2u ? auiLayer : 0u;
+    if (s_bHasPresentationSky)
+        return s_afPresentationCloudScroll[uiIdx];
+    if (s_bIsRenderThread)
+        return s_afRtSimCloudScroll[uiIdx];
+    return afLive;
+}
+
+void ParticleShader::SetPresentationParticleState(float afTimerOffset, float afInterpAlpha)
+{
+    s_fPresentationTimerOffset = afTimerOffset;
+    s_fPresentationInterpAlpha = afInterpAlpha;
+    s_bHasPresentationParticle = true;
+}
+
+void ParticleShader::ClearPresentationParticleState()
+{
+    s_bHasPresentationParticle = false;
+}
+
+float ParticleShader::GetEffectiveTimerOffset()
+{
+    if (s_bHasPresentationParticle)
+        return s_fPresentationTimerOffset;
+    if (s_bIsRenderThread)
+        return 0.0f;
+    return ParticleShader::fTimerOffset;
+}
+
+float ParticleShader::GetEffectiveInterpAlpha()
+{
+    if (s_bHasPresentationParticle)
+        return s_fPresentationInterpAlpha;
+    if (s_bIsRenderThread)
+        return 1.0f;
+    return ParticleShader::fInterpAlpha;
+}
+#endif
 
 // Releases a reference-counted global.
 // Name src: inferred.

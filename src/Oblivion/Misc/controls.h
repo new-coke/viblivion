@@ -38,4 +38,25 @@ inline DEVICE& operator--(DEVICE& aeDevice)
 
 extern const char* userActionKeys[0x1D];
 
+#ifdef VIBLIVION
+#include "Types.h"
+struct PhysicsActivateAim
+{
+    float baseMobileHeading;
+    float baseTotalHeading;
+    float basePitch;
+    float lookYaw;
+    float lookPitch;
+};
+// Sub-tick edge latching, zero-loss axis splitting across multi-tick frames, and pending live look deltas.
+void CapturePhysicsInput(bool abEnabled);
+void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks);
+void EndPhysicsInput();
+void ResetPhysicsInput();
+void GetPendingPhysicsLook(float& afYaw, float& afPitch, float& afVanityYaw, float& afVanityPitch);
+bool GetPendingActivateAim(PhysicsActivateAim& arOut);
+bool IsPhysicsManualVanityExitPending();
+SInt32 GetPostVanityExitMouseAxis(SInt32 axisFlag);
+#endif
+
 #endif

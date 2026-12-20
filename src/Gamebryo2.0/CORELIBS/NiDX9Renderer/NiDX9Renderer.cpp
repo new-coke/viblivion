@@ -2,6 +2,7 @@
 #include <assert.h>
 #ifdef VIBLIVION
 #include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
+#include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
 #endif
 #include "BSShader/ImageSpaceManager.h"
 #include "BSShader/BSRenderedTexture.h"
@@ -1268,13 +1269,18 @@ void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
 #ifdef VIBLIVION
     NiTransform kWorld = SnapWorld(pkParticles);
     NiBound kWorldBound = SnapWorldBound(pkParticles);
+    const PSysFrameLead::RenderView* pLead = PSysFrameLead::FindRenderView(pkParticles);
+    unsigned short usMaxP = pkData->GetVertexCount();
+    unsigned short usP = pLead ? pLead->usCount : pkData->GetActiveVertexCount();
+    if (usP > usMaxP)
+        usP = usMaxP;
 #else
     NiTransform kWorld = pkParticles->GetWorldTransform();
     NiBound kWorldBound = pkParticles->GetWorldBound();
-#endif
 
     unsigned short usP = pkData->GetActiveVertexCount();
     unsigned short usMaxP = pkData->GetVertexCount();
+#endif
 
     if (usP == 0)
         return;
@@ -1311,11 +1317,19 @@ void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
         return;
 
     // now, pack the incoming data into the D3D vertices
+#ifdef VIBLIVION
+    const NiColorA* pkC = pLead ? pLead->pkColors : pkData->GetColors();
+    const float* pfR = pLead ? pLead->pfRadii : pkData->GetRadii();
+    const float* pfS = pLead ? pLead->pfSizes : pkData->GetSizes();
+    const NiPoint3* pkP = pLead ? pLead->pkVertices : pkData->GetVertices();
+    const float* pfA = pLead ? pLead->pfRotAngles : pkData->GetRotationAngles();
+#else
     NiColorA* pkC = pkData->GetColors();
     float* pfR = pkData->GetRadii();
     float* pfS = pkData->GetSizes();
     NiPoint3* pkP = pkData->GetVertices();
     float* pfA = pkData->GetRotationAngles();
+#endif
     // ignore particle normals!
 
     // Manually set the transforms (geometry and camera) before making sprites

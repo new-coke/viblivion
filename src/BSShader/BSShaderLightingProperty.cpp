@@ -1,6 +1,7 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/bsshaderlightingproperty.cpp).
 #include "BSShader/BSShaderProperty.h"
 #ifdef VIBLIVION
+#include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
 #include "RenderThread.h"
 #endif
 #include "BSShader/TallGrassGroup.h"
@@ -505,7 +506,11 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
         if (!g_bSeparateAmbientLight || NiRTTI::IsObjectOfRTTIType(&NiAmbientLight::ms_RTTI, (NiObject*)pLight))
         {
             float fFade = g_fShadowLightFade;
+#ifdef VIBLIVION
+            fIntensity = SnapLightDimmer(pLight);
+#else
             fIntensity = pLight->GetDimmer();
+#endif
             if (!BSShaderManager::bHDR && fIntensity > 1.0)
                 fIntensity = 1.0f;
             *(NiColor*)afColor = pLight->m_kAmb;
@@ -541,13 +546,24 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
     {
         float fOne = pLight->m_kSpec.r;
         float afDir[4];
+#ifdef VIBLIVION
+        const NiPoint3& kLightPos = SnapWorld(pLight).m_Translate;
+        afDir[0] = kLightPos.x;
+        afDir[1] = kLightPos.y;
+        afDir[2] = kLightPos.z;
+#else
         afDir[0] = pLight->GetWorldTranslate().x;
         afDir[1] = pLight->GetWorldTranslate().y;
         afDir[2] = pLight->GetWorldTranslate().z;
+#endif
         afDir[3] = fOne;
         Lighting30Shader::SetLightData(aiSlot, NiColorA(afDir[0], afDir[1], afDir[2], afDir[3]));
     }
+#ifdef VIBLIVION
+    fIntensity = SnapLightDimmer(pLight);
+#else
     fIntensity = pLight->GetDimmer();
+#endif
     if (!BSShaderManager::bHDR && fIntensity > 1.0)
         fIntensity = 1.0f;
     *(NiColor*)afColor = pLight->m_kDiff;
@@ -603,7 +619,11 @@ void BSShaderLightingProperty::SetLight1x2x(SInt32 aiSlot, ShadowSceneLight* apL
         }
         if (!g_bSeparateAmbientLight || NiRTTI::IsObjectOfRTTIType(&NiAmbientLight::ms_RTTI, (NiObject*)pLight))
         {
+#ifdef VIBLIVION
+            fIntensity = SnapLightDimmer(pLight);
+#else
             fIntensity = pLight->GetDimmer();
+#endif
             if (!BSShaderManager::bHDR && 1.0 < fIntensity)
                 fIntensity = 1.0f;
             *(NiColor*)afColor = pLight->m_kAmb;
@@ -634,10 +654,18 @@ void BSShaderLightingProperty::SetLight1x2x(SInt32 aiSlot, ShadowSceneLight* apL
     else if (pLight)
     {
         // Point lights pass their world position.
+#ifdef VIBLIVION
+        NiPoint3 kPos = SnapWorld(pLight).m_Translate;
+#else
         NiPoint3 kPos = pLight->GetWorldTranslate();
+#endif
         SetLightColorSlot((UInt16)(aiSlot + 9), NiColorA(kPos.x, kPos.y, kPos.z, 1.0f));
     }
+#ifdef VIBLIVION
+    fIntensity = SnapLightDimmer(pLight);
+#else
     fIntensity = pLight->GetDimmer();
+#endif
     if (!BSShaderManager::bHDR && 1.0 < fIntensity)
         fIntensity = 1.0f;
     NiColor kDiff = pLight->m_kDiff;

@@ -220,6 +220,18 @@ public:
 private:
     Pick LockPick;                    // 148. Name src: OR PDB
     bool bAlarm;                      // 17C set once the trespass alarm is raised. Name src: OR PDB
+#ifdef VIBLIVION
+    // Fixed-60Hz (16.6667 ms) lockpick & tumbler sub-step accumulator and previous tick poses so Symplectic Euler
+    // pick apex, frame-0 47 ms tumbler nudge, and Master-lock sweet-spot dwell match 60 FPS across all refresh rates.
+    float fFrameElapsedMs;
+    float fStepAccumMs;
+    float fInterpAlpha;
+    UInt32 uiPendingSubSteps;
+    float fPrevPickYPos;
+    float afPrevTumblerAnimTime[5];
+    float afTumblerUpElapsedMs[5];
+    void TryNudgeCurrentTumbler(bool abRumble);
+#endif
 };
 
 // Name src: OR PDB.

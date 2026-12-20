@@ -28,6 +28,7 @@
 #include "BSShader/BSShaderProperty.h"
 #ifdef VIBLIVION
 #include "BSShader/GeometryDecalShaderProperty.h"
+#include "BSShader/ParticleShader.h"
 #endif
 #include "BSShader/DebugShader.h"
 #include "BSShader/Lighting30Shader.h"
@@ -1571,12 +1572,15 @@ bool BSShaderAccumulator::bUnderWater;
 #ifdef VIBLIVION
 bool WorldSnap::bOn;
 bool WorldSnap::bFrozen;
+std::atomic<bool> WorldSnap::bSawBolt{false};
 UInt32 WorldSnap::uiSceneFrame;
 NiPoint3 WorldSnap::kSceneOrigin;
 UInt32 WorldSnap::uiGen = 1;
 UInt32 WorldSnap::uiFill;
+UInt32 WorldSnap::uiTexEffectFill;
 bool WorldSnap::bWarnedFull;
 WorldSnap::Entry WorldSnap::akTable[WorldSnap::kSize];
+WorldSnap::TexEffectEntry WorldSnap::akTexEffectTable[WorldSnap::kTexEffectSize];
 
 // Render thread: a geometry's world transform, bound and skinning matrices, taken before the next frame's update can
 // move it; the lighting shaders' own CalculateBoneMatrices call (same arguments) finds the matrices made this frame.
@@ -1586,12 +1590,41 @@ void SnapGeometry(NiGeometry* apGeometry)
 {
     const NiTransform& kWorld = WorldSnap::Put(apGeometry, apGeometry->GetWorldTransform(),
         apGeometry->GetWorldBound());
+    NiPropertyState* pState = apGeometry->GetPropertyState();
+    NiProperty* pShade = pState ? pState->GetAt(NiPropertyState::SHADE) : 0;
+    if (pShade && NiIsKindOf(BSShaderProperty, pShade))
+    {
+        BSShaderProperty* pBSSProp = (BSShaderProperty*)pShade;
+        if (pBSSProp->GetShaderPropertyType() == 13)
+            WorldSnap::bSawBolt.store(true, std::memory_order_release);
+        if (!WorldSnap::bFrozen && NiIsKindOf(BSShaderPPLightingProperty, pBSSProp))
+        {
+            BSShaderPPLightingProperty::TextureEffectData* pTexData
+                = ((BSShaderPPLightingProperty*)pBSSProp)->spTexEffectData;
+            if (pTexData)
+            {
+                const float fAlpha = ParticleShader::GetEffectiveInterpAlpha();
+                const NiColorA kFill = (pTexData->bHasPrevTick && fAlpha < 1.0f)
+                    ? (pTexData->PrevFillColor + (pTexData->CurrentFillColor - pTexData->PrevFillColor) * fAlpha)
+                    : pTexData->CurrentFillColor;
+                const NiColorA kRim = (pTexData->bHasPrevTick && fAlpha < 1.0f)
+                    ? (pTexData->PrevRimColor + (pTexData->CurrentRimColor - pTexData->PrevRimColor) * fAlpha)
+                    : pTexData->CurrentRimColor;
+                const float fU = (pTexData->ucInterpTickCount > 0 && fAlpha < 1.0f)
+                    ? (pTexData->fPrevTextureUOffset
+                          + (pTexData->fTextureUOffset - pTexData->fPrevTextureUOffset) * fAlpha)
+                    : pTexData->fTextureUOffset;
+                const float fV = (pTexData->ucInterpTickCount > 0 && fAlpha < 1.0f)
+                    ? (pTexData->fPrevTextureVOffset
+                          + (pTexData->fTextureVOffset - pTexData->fPrevTextureVOffset) * fAlpha)
+                    : pTexData->fTextureVOffset;
+                WorldSnap::PutTexEffect(pTexData, kFill, kRim, fU, fV);
+            }
+        }
+    }
     NiSkinInstance* pSkin = apGeometry->GetSkinInstance();
     if (!pSkin)
         return;
-    // a default property state holds a plain NiShadeProperty, with no flags
-    NiPropertyState* pState = apGeometry->GetPropertyState();
-    NiProperty* pShade = pState ? pState->GetAt(NiPropertyState::SHADE) : 0;
     // decals have their own skin instance and no skinned flag, and skin at draw time too
     if (pShade && NiIsKindOf(BSShaderProperty, pShade)
         && (((BSShaderProperty*)pShade)->GetFlag(2) || NiIsKindOf(GeometryDecalShaderProperty, pShade)))

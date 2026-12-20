@@ -149,11 +149,18 @@ void Sun::CalculateSunGlare(UInt32 aiTestNumber)
         {
             NiAVObject* pObject = this->spSunBase;
 #ifdef VIBLIVION
+            const NiTransform kSavedWorld = pObject->m_kWorld;
+            NiTransform kQueryWorld = SnapWorld((NiGeometry*)pObject);
+            kQueryWorld.m_fScale /= 25.0f;
+            pObject->m_kWorld = kQueryWorld;
             WorldSnap::Live kLive;  // the test draws the shrunk sun, not the one the scene registered
-#endif
+            apAccumulator->DoSunOcclusionQueury((NiGeometry*)pObject, aiTestNumber);
+            pObject->m_kWorld = kSavedWorld;
+#else
             pObject->m_kWorld.m_fScale /= 25.0f;
             apAccumulator->DoSunOcclusionQueury((NiGeometry*)pObject, aiTestNumber);
             pObject->m_kWorld.m_fScale *= 25.0f;
+#endif
         }
     }
 }

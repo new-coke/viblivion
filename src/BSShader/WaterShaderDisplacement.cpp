@@ -159,6 +159,10 @@ WaterShaderDisplacement::WaterShaderDisplacement()
     afTime[3] = 0.1f;
     afUpdateTimer[0] = 1.0f;
     afUpdateTimer[1] = 0.05f;
+#ifdef VIBLIVION
+    fRainDropTime = 0.0f;
+    fRainUpdateTimer = 0.025f;
+#endif
     fBlendAmount = 0.0f;
     RainVariables.r = 0.1f;
     RainVariables.g = 0.6f;
@@ -182,6 +186,12 @@ void WaterShaderDisplacement::FreeUpTextureMemory()
         BSShaderManager::pTextureManager->ReturnRenderedTexture(spTexture100);
     if (spTexture104)
         BSShaderManager::pTextureManager->ReturnRenderedTexture(spTexture104);
+#ifdef VIBLIVION
+    if (spInterpHeightMap)
+        BSShaderManager::pTextureManager->ReturnRenderedTexture(spInterpHeightMap);
+    spInterpHeightMap = 0;
+    WaterShaderDisplacement::spWadingPrevHeightMap = 0;
+#endif
     spTexture10C = 0;
     spTexture100 = 0;
     spTexture104 = 0;
@@ -191,6 +201,10 @@ void WaterShaderDisplacement::FreeUpTextureMemory()
     WaterShaderDisplacement::spRenderToNormalMap = 0;
     delete (NiRefObject*)pImpulseQuad;
     pImpulseQuad = 0;
+#ifdef VIBLIVION
+    fRainDropTime = 0.0f;
+    fRainUpdateTimer = 0.025f;
+#endif
 }
 
 // Sets the sampler states 1 and 2 of a texture stage to one value.
@@ -242,12 +256,22 @@ UInt32 WaterShaderDisplacement::UpdatePipeline(NiGeometry* apGeometry, const NiS
     case 6:
     {
         NiPointer<NiD3DTextureStage> spStage = spPassF8->GetStage(0);
+#ifdef VIBLIVION
+        SetStageAddressMode(spStage, bIsMoving ? 3 : 1);
+#else
         SetStageAddressMode(spStage, 1);
+#endif
         spStage->SetTexture(spTexture108->GetTexture());
         spStage->SetFilterMode(NiTexturingProperty::FILTER_BILERP);
         spStage = spPassF8->GetStage(1);
+#ifdef VIBLIVION
+        SetStageAddressMode(spStage, bIsMoving ? 3 : 1);
+        spStage->SetTexture(spTexture104->GetTexture());
+        spStage->SetFilterMode(NiTexturingProperty::FILTER_BILERP);
+#else
         SetStageAddressMode(spStage, 1);
         spStage->SetTexture(spTexture104->GetTexture());
+#endif
         break;
     }
     }
@@ -419,6 +443,49 @@ NiPoint2 WaterShaderDisplacement::fLastDisplaceOffset;
 
 // GLOBAL PC1.2.1 0x00B45FB8 XB1.2.1 ? PC1.2 0x00BA1B38 PC1.1 0x00B6BFE4 PC1.0 0x00B52904 XB1.0 ?. Name src: OR PDB
 NiPoint2 WaterShaderDisplacement::fDisplaceOffset;
+#ifdef VIBLIVION
+NiPointer<BSRenderedTexture> WaterShaderDisplacement::spWadingPrevHeightMap;
+float WaterShaderDisplacement::fActiveWadingTimer = 0.033f;
+bool WaterShaderDisplacement::bForceWadingStep = false;
+bool WaterShaderDisplacement::bWadingSteppedThisPass = false;
+
+// Linearly interpolates (or copies when afAlpha == 1.0) two 16-bit UNORM displacement heightmaps on the GPU using the
+// vanilla WATERDISPLACE006.pso shader: out = (0.8 / fDamp) * abs(s0) + fBlendAmount * (abs(s1) - (0.8 / fDamp) * abs(s0)).
+// Setting fDamp = 0.8f makes (0.8 / fDamp) == 1.0f, yielding exact 16-bit UNORM lerp(apPrev, apCurr, afAlpha).
+void WaterShaderDisplacement::BlendHeightMaps(NiGeometry* apGeometry, const NiRect<float>& arRect, UInt32 auiClear,
+    BSRenderedTexture* apPrev, BSRenderedTexture* apCurr, float afAlpha, BSRenderedTexture* apOut)
+{
+    if (!apGeometry || !apPrev || !apCurr || !apOut)
+        return;
+    if (afAlpha < 0.0f)
+        afAlpha = 0.0f;
+    else if (afAlpha > 1.0f)
+        afAlpha = 1.0f;
+
+    const float fSavedDamp = WaterShaderDisplacement::fDamp;
+    const float fSavedBlend = WaterShaderDisplacement::fBlendAmount;
+    const UInt32 uiSavedMode = uiMode;
+    NiPointer<BSRenderedTexture> spSaved108 = spTexture108;
+    NiPointer<BSRenderedTexture> spSaved104 = spTexture104;
+
+    WaterShaderDisplacement::fDamp = 0.8f;
+    WaterShaderDisplacement::fBlendAmount = afAlpha;
+    spTexture108 = apPrev;
+    spTexture104 = apCurr;
+    uiMode = 6;
+
+    BSRenderedTexture::StartOffscreen(auiClear, apOut->GetRenderTargetGroup());
+    SetDisplacementViewport(&arRect);
+    ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+    BSRenderedTexture::StopOffscreen();
+
+    spTexture108 = spSaved108;
+    spTexture104 = spSaved104;
+    uiMode = uiSavedMode;
+    WaterShaderDisplacement::fDamp = fSavedDamp;
+    WaterShaderDisplacement::fBlendAmount = fSavedBlend;
+}
+#endif
 
 // Runs the fixed-step displacement simulation: impulses (rain drops or the wading quad) into the
 // source height map, ping-pong steps, then the optional blend and normal passes.
@@ -476,6 +543,265 @@ void WaterShaderDisplacement::Render(NiGeometry* apGeometry, BSRenderedTexture**
     float fDelta = BSShaderManager::pTimerFunction ? BSShaderManager::pTimerFunction(1, 1) : 0.0f;
 #endif
     afTime[0] = fDelta;
+#ifdef VIBLIVION
+    // Step per-actor wading wakes at 30 Hz (0.033 s) with GPU heightmap blending, and step rain ripples unblended on
+    // their own authored 40 Hz (0.025 s) wave timer independent of wading passes so ripple spread and raindrop density
+    // stay uniform over time and across all display refresh rates without shared-timer vernier beats.
+    const auto SetupTexRatioForFilter = [&]() {
+        afTexRatio0[0] = fRatioX;
+        afTexRatio0[1] = fRatioY;
+        afTexRatio0[2] = fHalfTexelX;
+        afTexRatio0[3] = fHalfTexelY;
+    };
+
+    float fStepDelta = fDelta;
+    if (!(fStepDelta >= 0.0f))
+        fStepDelta = 0.0f;
+    else if (fStepDelta > 0.1f)
+        fStepDelta = 0.1f;
+
+    if (bIsMoving)
+    {
+        if (!spInterpHeightMap)
+            spInterpHeightMap = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+                BSShaderManager::pRenderer, BSTextureManager::TEX_TESWATER_GREY);
+        bool bInitWadingPrev = false;
+        if (!WaterShaderDisplacement::spWadingPrevHeightMap)
+        {
+            WaterShaderDisplacement::spWadingPrevHeightMap = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+                BSShaderManager::pRenderer, BSTextureManager::TEX_TESWATER_GREY);
+            bInitWadingPrev = true;
+        }
+        if (bInitWadingPrev)
+        {
+            SetupTexRatioForFilter();
+            BlendHeightMaps(
+                apGeometry, kRect, uiClear, *appSource, *appSource, 1.0f, WaterShaderDisplacement::spWadingPrevHeightMap);
+        }
+
+        float fWakeTimer = WaterShaderDisplacement::fActiveWadingTimer;
+        UInt32 uiDueSteps = 0;
+        while (fWakeTimer >= afUpdateTimer[0] && uiDueSteps < 4)
+        {
+            fWakeTimer -= afUpdateTimer[0];
+            ++uiDueSteps;
+        }
+        if (fWakeTimer >= afUpdateTimer[0])
+            fWakeTimer = 0.0f;
+        if (WaterShaderDisplacement::bForceWadingStep && uiDueSteps == 0)
+            uiDueSteps = 1;
+        WaterShaderDisplacement::fActiveWadingTimer = fWakeTimer;
+        WaterShaderDisplacement::bWadingSteppedThisPass = uiDueSteps > 0;
+        afUpdateTimer[1] = fWakeTimer;
+
+        if (uiDueSteps > 0)
+        {
+            // Scroll the previous wake heightmap into the newly updated actor coordinate frame (uiMode = 7), save a
+            // clean pre-impulse copy in spWadingPrevHeightMap, stamp the movement impulse quad (uiMode = 0), and run
+            // the 30 Hz wave PDE steps (uiMode = 2).
+            WaterShaderDisplacement::pSource = *appSource;
+            uiMode = 7;
+            BSRenderedTexture::StartOffscreen(uiClear, spTexture100->GetRenderTargetGroup());
+            SetDisplacementViewport(&kRect);
+            ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+            BSRenderedTexture::StopOffscreen();
+
+            if (uiDueSteps == 1)
+            {
+                SetupTexRatioForFilter();
+                BlendHeightMaps(apGeometry, kRect, uiClear, spTexture100, spTexture100, 1.0f,
+                    WaterShaderDisplacement::spWadingPrevHeightMap);
+            }
+
+            if (WaterShaderDisplacement::bWadingWater)
+            {
+                BSRenderedTexture::StartOffscreen(0, spTexture100->GetRenderTargetGroup());
+                SetDisplacementViewport(&kRect);
+                afTexRatio0[1] = 1.0f;
+                afTexRatio0[0] = 1.0f;
+                uiMode = 0;
+                afTexRatio0[2] = 0.0f;
+                afTexRatio0[3] = 0.0f;
+                NiShader* pShader = 0;
+                BSShaderManager::SDInfo* pEntry = BSShaderManager::GetSDInfo(0x14);
+                if (pEntry)
+                    pShader = (NiShader*)(NiD3DShader*)pEntry->spShader;
+                if (!pImpulseQuad)
+                {
+                    NiPoint3* pkVertex = new NiPoint3[4];
+                    pkVertex[0] = NiPoint3(0.0f, 0.01f, 0.0f);
+                    pkVertex[1] = NiPoint3(1.0f, 0.01f, 0.0f);
+                    pkVertex[2] = NiPoint3(1.0f, -0.01f, 0.0f);
+                    pkVertex[3] = NiPoint3(0.0f, -0.01f, 0.0f);
+                    UInt16 ausTris[6] = {0, 1, 2, 0, 2, 3};
+                    UInt16* pusTris = new UInt16[6];
+                    memcpy(pusTris, ausTris, sizeof(ausTris));
+                    NiPoint2 kZero(0.0f, 0.0f);
+                    NiPoint2 akUV[4] = {kZero, kZero, kZero, kZero};
+                    NiPoint2* pkUV = new NiPoint2[4];
+                    memcpy(pkUV, akUV, sizeof(akUV));
+                    NiTriShapeData* pData
+                        = new NiTriShapeData(4, pkVertex, 0, 0, pkUV, 1, NiGeometryData::NBT_METHOD_NONE, 2, pusTris);
+                    pImpulseQuad = new NiTriShape(pData);
+                    NiStencilProperty* pStencil = new NiStencilProperty;
+                    pStencil->SetDrawMode(NiStencilProperty::DRAW_BOTH);
+                    pImpulseQuad->AttachProperty(pStencil);
+                    pImpulseQuad->UpdateProperties();
+                    pImpulseQuad->Update(0.0f, true);
+                }
+                pImpulseQuad->SetShader(pShader);
+                double fA = WaterShaderDisplacement::fLastDisplaceOffset.x - WaterShaderDisplacement::fTextureOffset.x;
+                WaterShaderDisplacement::TransMatrixRowOne.r = (float)(WaterShaderDisplacement::fDisplaceOffset.x - fA);
+                double dB = WaterShaderDisplacement::fTextureOffset.y + WaterShaderDisplacement::fLastDisplaceOffset.y;
+                WaterShaderDisplacement::TransMatrixRowTwo.r = (float)(WaterShaderDisplacement::fDisplaceOffset.y - dB);
+                WaterShaderDisplacement::TransMatrixRowOne.b = (float)fA;
+                NiPoint2 kDir;
+                kDir.x = -WaterShaderDisplacement::TransMatrixRowTwo.r;
+                kDir.y = WaterShaderDisplacement::TransMatrixRowOne.r;
+                kDir.Unitize();
+                kDir.x = kDir.x * 1.5f;
+                kDir.y = kDir.y * 1.5f;
+                WaterShaderDisplacement::TransMatrixRowOne.g = kDir.x;
+                WaterShaderDisplacement::TransMatrixRowTwo.g = kDir.y;
+                WaterShaderDisplacement::TransMatrixRowTwo.b = (float)dB;
+                if (pImpulseQuad)
+                    pImpulseQuad->RenderImmediate(NiRenderer::GetRenderer());
+                else
+                    ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+                BSRenderedTexture::StopOffscreen();
+            }
+
+            SetupTexRatioForFilter();
+            uiMode = 2;
+            for (UInt32 uiStep = 0; uiStep < uiDueSteps; ++uiStep)
+            {
+                if (uiStep > 0)
+                {
+                    spSwap = spTexture100;
+                    spTexture100 = *appSource;
+                    *appSource = spSwap;
+                }
+                if (uiDueSteps > 1 && uiStep == uiDueSteps - 1)
+                {
+                    BlendHeightMaps(apGeometry, kRect, uiClear, spTexture100, spTexture100, 1.0f,
+                        WaterShaderDisplacement::spWadingPrevHeightMap);
+                    uiMode = 2;
+                }
+                BSRenderedTexture::StartOffscreen(0, (*appSource)->GetRenderTargetGroup());
+                SetDisplacementViewport(&kRect);
+                ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+                BSRenderedTexture::StopOffscreen();
+            }
+        }
+
+        const float fWakeAlpha = fWakeTimer / afUpdateTimer[0];
+        if (fWakeAlpha <= 1e-5f)
+        {
+            spTextureFC = WaterShaderDisplacement::spWadingPrevHeightMap;
+        }
+        else if (fWakeAlpha >= 1.0f - 1e-5f)
+        {
+            spTextureFC = *appSource;
+        }
+        else
+        {
+            SetupTexRatioForFilter();
+            BlendHeightMaps(apGeometry, kRect, uiClear, WaterShaderDisplacement::spWadingPrevHeightMap, *appSource,
+                fWakeAlpha, spInterpHeightMap);
+            spTextureFC = spInterpHeightMap;
+        }
+    }
+    else
+    {
+        const float fRainStepDt = afUpdateTimer[0];
+        fRainUpdateTimer += fStepDelta;
+        UInt32 uiDueSteps = 0;
+        while (fRainUpdateTimer > fRainStepDt && uiDueSteps < 4u)
+        {
+            fRainUpdateTimer -= fRainStepDt;
+            ++uiDueSteps;
+        }
+        if (fRainUpdateTimer > fRainStepDt)
+            fRainUpdateTimer = fRainStepDt;
+
+        for (UInt32 uiStep = 0; uiStep < uiDueSteps; ++uiStep)
+        {
+            SInt32 iDrops = 0;
+            if (WaterShaderDisplacement::iNumRipplesPerSecond > 0)
+            {
+                fRainDropTime += fRainStepDt;
+                if (fRainDropTime > 1.0f)
+                    fRainDropTime = 1.0f;
+                iDrops = (SInt32)((float)WaterShaderDisplacement::iNumRipplesPerSecond * fRainDropTime);
+                if (iDrops > 0)
+                {
+                    fRainDropTime -= (float)iDrops / (float)WaterShaderDisplacement::iNumRipplesPerSecond;
+                    if (fRainDropTime < 0.0f)
+                        fRainDropTime = 0.0f;
+                }
+            }
+            else
+            {
+                fRainDropTime = 0.0f;
+            }
+
+            if (iDrops > 0)
+            {
+                BSRenderedTexture::StartOffscreen(0, (*appSource)->GetRenderTargetGroup());
+                uiMode = 1;
+                afTexRatio0[1] = WaterShaderDisplacement::RainVariables.a;
+                afTexRatio0[0] = WaterShaderDisplacement::RainVariables.a;
+                for (; iDrops > 0; --iDrops)
+                {
+                    float fRand = rand() / 32767.0f;
+                    afTexRatio0[2] = fRand + fRand - 1.0f;
+                    fRand = rand() / 32767.0f;
+                    afTexRatio0[3] = fRand + fRand - 1.0f;
+                    SetDisplacementViewport(&kRect);
+                    ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+                }
+                BSRenderedTexture::StopOffscreen();
+            }
+
+            SetupTexRatioForFilter();
+            uiMode = 3;
+            spSwap = spTexture104;
+            spTexture104 = *appSource;
+            *appSource = spSwap;
+            BSRenderedTexture::StartOffscreen(0, (*appSource)->GetRenderTargetGroup());
+            SetDisplacementViewport(&kRect);
+            ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+            BSRenderedTexture::StopOffscreen();
+        }
+        SetupTexRatioForFilter();
+        afUpdateTimer[1] = fRainUpdateTimer;
+        spTextureFC = *appSource;
+
+        const float fBlend = WaterShaderDisplacement::fBlendAmount;
+        if (fBlend > 0.0f && fBlend < 1.0f && *appTarget)
+        {
+            if (!spTexture10C)
+                spTexture10C = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+                    BSShaderManager::pRenderer, BSTextureManager::TEX_TESWATER_GREY);
+            SetupTexRatioForFilter();
+            NiPointer<BSRenderedTexture> spSaved104 = spTexture104;
+            spTexture108 = *appTarget;
+            spTexture104 = *appSource;
+            uiMode = 6;
+            BSRenderedTexture::StartOffscreen(uiClear, spTexture10C->GetRenderTargetGroup());
+            SetDisplacementViewport(&kRect);
+            ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
+            BSRenderedTexture::StopOffscreen();
+            spTexture104 = spSaved104;
+            spTextureFC = spTexture10C;
+        }
+        else if (spTexture10C && fBlend == 1.0f)
+        {
+            BSShaderManager::pTextureManager->ReturnRenderedTexture(spTexture10C);
+            spTexture10C = 0;
+        }
+    }
+#else
     afTime[3] += fDelta;
     afUpdateTimer[1] += fDelta;
     if (bIsMoving)
@@ -624,6 +950,7 @@ void WaterShaderDisplacement::Render(NiGeometry* apGeometry, BSRenderedTexture**
         BSShaderManager::pTextureManager->ReturnRenderedTexture(spTexture10C);
         spTexture10C = 0;
     }
+#endif
     if (WaterShaderDisplacement::spRenderToNormalMap)
     {
         uiMode = 5;

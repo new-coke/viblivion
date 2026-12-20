@@ -53,6 +53,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00402E50 XB1.2.1 0x82112C40 PC1.2 0x00402E60 PC1.1 0x00402D90 PC1.0 0x00402CF0 XB1.0 ?.
     BSStringT<char> GetDateString();
+#ifdef VIBLIVION
+    double GetPreciseHour();
+    void ResetHourSync() { bHasGameHour = false; }
+#endif
 
 private:
     class TESGlobal* pGameYear;         // 00 GameYear. Name src: OR PDB
@@ -64,6 +68,7 @@ private:
 #ifdef VIBLIVION
     double dGameHour;
     float fLastGameHour;
+    UInt32 uiLastHourWriteGen;
     bool bHasGameHour;
 #endif
 };

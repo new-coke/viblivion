@@ -76,19 +76,7 @@ void bhkCharacterStateOnGround::Update(bhkCharacterController& arInput)
         hkVector4 gravity = arInput.GethkWorld()->getGravity();
         arInput.GethkWorld()->unmarkForRead();
         gravity.mul4(arInput.fGravity);
-#ifdef VIBLIVION
-        // When stationary in SUPPORT2 hover (not truly supported), Move() zeroes OutVelocity(2) each frame;
-        // scale gravity by max(dt, 1/60s) so settle/slide speed matches 60 Hz instead of slowing by FPS/60.
-        float fGravStep = arInput.StepInfo.m_deltaTime;
-        const float fRefStep = 1.0f / 60.0f;
-        const bool bMovingInput = (arInput.iFlags & 8) != 0;
-        const bool bTrulySupported = arInput.m_supportedState == hkSurfaceInfo::SUPPORTED && !arInput.bAllSurfacesStopped;
-        if (!bMovingInput && !bTrulySupported && fGravStep > 0.0f && fRefStep > fGravStep)
-            fGravStep = fRefStep;
-        gravity.mul4(fGravStep);
-#else
         gravity.mul4(arInput.StepInfo.m_deltaTime);
-#endif
         rVelocity.add4(gravity);
     }
     arInput.ApplyVelocityMod();

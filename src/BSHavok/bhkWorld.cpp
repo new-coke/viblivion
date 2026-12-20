@@ -92,6 +92,11 @@
 #include <hkdynamics/motion/hkMotion.h>
 #include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
+#ifdef VIBLIVION
+#include <atomic>
+#include <float.h>
+#include <hkdynamics/world/hkSimulationIsland.h>
+#endif
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -156,6 +161,350 @@ float bhkWorld::fTimeRemainder;
 #ifdef VIBLIVION
 bool bhkWorld::bFixedStepInterp;
 float bhkWorld::fInterpAlpha;
+float bhkWorld::fHavokInterpAlpha;
+static double s_havokRemainder = 0.0;
+static double s_dLastWorldSimStep = 1.0 / 60.0;
+static bool s_bSub60Active = false;
+static double s_lookLeadSeconds = 0.0;
+static UInt32 s_uiSimTicks = 0;
+static float s_fSimStep = 0.0f;
+static thread_local bool s_inSimulationTick = false;
+static bool s_bWorldReplaced = false;
+static std::atomic<UInt32> s_uiSimTickSeq{0};
+static std::atomic<UInt32> s_uiWorldSimTickSeq{0};
+
+static NiBound TransformWorldBound(const NiTransform& arOldWorld, const NiTransform& arNewWorld,
+    const NiBound& arOldBound)
+{
+    NiBound kNewBound = arOldBound;
+    if (!(arOldBound.GetRadius() > 0.0f) || !_finite(arOldBound.GetRadius()))
+    {
+        kNewBound.m_kCenter = arNewWorld.m_Translate;
+        return kNewBound;
+    }
+    if (!(arOldWorld.m_fScale > 1e-6f) || !_finite(arOldWorld.m_fScale) || !_finite(arNewWorld.m_fScale))
+    {
+        kNewBound.m_kCenter = arNewWorld.m_Translate;
+        return kNewBound;
+    }
+
+    const double m00 = arOldWorld.m_Rotate.GetEntry(0, 0);
+    const double m01 = arOldWorld.m_Rotate.GetEntry(0, 1);
+    const double m02 = arOldWorld.m_Rotate.GetEntry(0, 2);
+    const double m10 = arOldWorld.m_Rotate.GetEntry(1, 0);
+    const double m11 = arOldWorld.m_Rotate.GetEntry(1, 1);
+    const double m12 = arOldWorld.m_Rotate.GetEntry(1, 2);
+    const double m20 = arOldWorld.m_Rotate.GetEntry(2, 0);
+    const double m21 = arOldWorld.m_Rotate.GetEntry(2, 1);
+    const double m22 = arOldWorld.m_Rotate.GetEntry(2, 2);
+
+    const double c00 = m11 * m22 - m12 * m21;
+    const double c01 = m12 * m20 - m10 * m22;
+    const double c02 = m10 * m21 - m11 * m20;
+    const double dDet = m00 * c00 + m01 * c01 + m02 * c02;
+    if (!(fabs(dDet) > 1e-12) || !_finite(dDet))
+    {
+        kNewBound.m_kCenter = arNewWorld.m_Translate;
+        return kNewBound;
+    }
+
+    const double c10 = m02 * m21 - m01 * m22;
+    const double c11 = m00 * m22 - m02 * m20;
+    const double c12 = m01 * m20 - m00 * m21;
+    const double c20 = m01 * m12 - m02 * m11;
+    const double c21 = m02 * m10 - m00 * m12;
+    const double c22 = m00 * m11 - m01 * m10;
+
+    const double dInvScaleDet = 1.0 / (dDet * (double)arOldWorld.m_fScale);
+    const double dx = (double)arOldBound.m_kCenter.x - (double)arOldWorld.m_Translate.x;
+    const double dy = (double)arOldBound.m_kCenter.y - (double)arOldWorld.m_Translate.y;
+    const double dz = (double)arOldBound.m_kCenter.z - (double)arOldWorld.m_Translate.z;
+
+    const double lx = (c00 * dx + c10 * dy + c20 * dz) * dInvScaleDet;
+    const double ly = (c01 * dx + c11 * dy + c21 * dz) * dInvScaleDet;
+    const double lz = (c02 * dx + c12 * dy + c22 * dz) * dInvScaleDet;
+
+    const double sx = lx * (double)arNewWorld.m_fScale;
+    const double sy = ly * (double)arNewWorld.m_fScale;
+    const double sz = lz * (double)arNewWorld.m_fScale;
+
+    const double nx = (double)arNewWorld.m_Translate.x + (double)arNewWorld.m_Rotate.GetEntry(0, 0) * sx
+        + (double)arNewWorld.m_Rotate.GetEntry(0, 1) * sy + (double)arNewWorld.m_Rotate.GetEntry(0, 2) * sz;
+    const double ny = (double)arNewWorld.m_Translate.y + (double)arNewWorld.m_Rotate.GetEntry(1, 0) * sx
+        + (double)arNewWorld.m_Rotate.GetEntry(1, 1) * sy + (double)arNewWorld.m_Rotate.GetEntry(1, 2) * sz;
+    const double nz = (double)arNewWorld.m_Translate.z + (double)arNewWorld.m_Rotate.GetEntry(2, 0) * sx
+        + (double)arNewWorld.m_Rotate.GetEntry(2, 1) * sy + (double)arNewWorld.m_Rotate.GetEntry(2, 2) * sz;
+    const double dRadius
+        = (double)arOldBound.m_fRadius * ((double)arNewWorld.m_fScale / (double)arOldWorld.m_fScale);
+    if (!_finite(nx) || !_finite(ny) || !_finite(nz) || !_finite(dRadius))
+    {
+        kNewBound.m_kCenter = arNewWorld.m_Translate;
+        return kNewBound;
+    }
+
+    kNewBound.m_kCenter.x = (float)nx;
+    kNewBound.m_kCenter.y = (float)ny;
+    kNewBound.m_kCenter.z = (float)nz;
+    kNewBound.m_fRadius = (float)dRadius;
+    return kNewBound;
+}
+
+static void UpdateInterpolatedHierarchy(NiAVObject* apObject, const NiTransform& arPrevWorld,
+    bhkWorld::PSAVEINTERPNODEFUNC apSaveFn, void* apSaveCtx)
+{
+    if (!apObject)
+        return;
+    const NiTransform& kNewWorld = apObject->GetWorldTransform();
+    apObject->SetWorldBound(TransformWorldBound(arPrevWorld, kNewWorld, apObject->GetWorldBound()));
+
+    NiNode* pNode = apObject->IsNode();
+    if (!pNode)
+        return;
+    for (UInt32 i = 0; i < pNode->GetArrayCount(); ++i)
+    {
+        NiAVObject* pChild = pNode->GetAt(i);
+        if (!pChild)
+            continue;
+        // Stop at children driven by their own active dynamic Havok body; they update independently.
+        bhkNiCollisionObject* pChildCol = bhkNiCollisionObject::GetbhkNiCollisionObject(pChild);
+        if (pChildCol && pChildCol->QActive() && !pChildCol->QKeyframe() && !pChildCol->QReset())
+            continue;
+        if (apSaveFn)
+            apSaveFn(pChild, apSaveCtx);
+        NiTransform kChildPrev = pChild->GetWorldTransform();
+        NiTransform kChildWorld = kNewWorld * pChild->GetLocalTransform();
+        pChild->SetWorldRotate(kChildWorld.m_Rotate);
+        pChild->SetWorldTranslate(kChildWorld.m_Translate);
+        pChild->SetWorldScale(kChildWorld.m_fScale);
+        UpdateInterpolatedHierarchy(pChild, kChildPrev, apSaveFn, apSaveCtx);
+    }
+    pNode->UpdateWorldBound();
+}
+
+float bhkWorld::QFixedStep()
+{
+    return 1.0f / 60.0f;
+}
+
+UInt32 bhkWorld::QSimTicks()
+{
+    return s_uiSimTicks;
+}
+
+float bhkWorld::QSimStep()
+{
+    return s_fSimStep;
+}
+
+float bhkWorld::QLookLeadSeconds()
+{
+    return s_lookLeadSeconds > 0.0 ? (float)s_lookLeadSeconds : 0.0f;
+}
+
+void bhkWorld::SetClockStep(bool abAdvance)
+{
+    if (abAdvance)
+    {
+        const float fStep = bhkWorld::QFixedStep();
+        s_uiSimTicks = 1;
+        s_fSimStep = fStep;
+        bhkWorld::iSteps = 1;
+        bhkWorld::fStepTime = fStep;
+        bhkWorld::fDeltaTime = fStep;
+    }
+    else
+    {
+        s_uiSimTicks = 0;
+        s_fSimStep = 0.0f;
+        bhkWorld::iSteps = 0;
+        bhkWorld::fStepTime = 0.0f;
+        bhkWorld::fDeltaTime = 0.0f;
+    }
+}
+
+void bhkWorld::PauseClock()
+{
+    SetClockStep(false);
+}
+
+void bhkWorld::ResetTimeRemainder(bool abSub60)
+{
+    const double dStep = (double)bhkWorld::QFixedStep();
+    s_havokRemainder = 0.0;
+    s_dLastWorldSimStep = dStep;
+    s_bSub60Active = abSub60;
+    s_lookLeadSeconds = 0.0;
+    bhkWorld::fTimeRemainder = 0.0f;
+    bhkWorld::fInterpAlpha = abSub60 ? 1.0f : 0.0f;
+    bhkWorld::fHavokInterpAlpha = 0.0f;
+}
+
+// Centers the fixed-step accumulator mid-step (alpha = 0.5) on live gameplay clock resets and menu exits so 60 Hz
+// VSync has +/-8.33 ms of timing jitter margin without needing an early-trigger tolerance deadzone. Deterministic
+// @repro scripts continue calling ResetTimeRemainder() via AlignPhysicsStep().
+void bhkWorld::CenterTimeRemainder()
+{
+    const double dStep = (double)bhkWorld::QFixedStep();
+    const double dHalfStep = 0.5 * dStep;
+    s_havokRemainder = dHalfStep;
+    s_dLastWorldSimStep = dStep;
+    s_bSub60Active = false;
+    s_lookLeadSeconds = 0.0;
+    bhkWorld::fTimeRemainder = (float)dHalfStep;
+    bhkWorld::fInterpAlpha = 0.5f;
+    bhkWorld::fHavokInterpAlpha = 0.5f;
+}
+
+void bhkWorld::ResetClock()
+{
+    ResetTimeRemainder();
+    PauseClock();
+    s_inSimulationTick = false;
+    s_bWorldReplaced = false;
+}
+
+void bhkWorld::NotifyWorldReplaced()
+{
+    ResetClock();
+    s_bWorldReplaced = true;
+}
+
+bool bhkWorld::ConsumeWorldReplaced()
+{
+    const bool bReplaced = s_bWorldReplaced;
+    s_bWorldReplaced = false;
+    return bReplaced;
+}
+
+bool bhkWorld::InSimulationTick()
+{
+    return s_inSimulationTick;
+}
+
+void bhkWorld::SetInSimulationTick(bool abActive)
+{
+    s_inSimulationTick = abActive;
+}
+
+UInt32 bhkWorld::QSimTickSeq()
+{
+    return s_uiSimTickSeq.load(std::memory_order_acquire);
+}
+
+UInt32 bhkWorld::QWorldSimTickSeq()
+{
+    return s_uiWorldSimTickSeq.load(std::memory_order_acquire);
+}
+
+void bhkWorld::AdvanceSimTickSeq(bool abWorldSimActive)
+{
+    UInt32 uiNext = s_uiSimTickSeq.load(std::memory_order_relaxed) + 1u;
+    if (uiNext == 0u)
+        uiNext = 1u;
+    s_uiSimTickSeq.store(uiNext, std::memory_order_release);
+    if (abWorldSimActive)
+    {
+        UInt32 uiWorldNext = s_uiWorldSimTickSeq.load(std::memory_order_relaxed) + 1u;
+        if (uiWorldNext == 0u)
+            uiWorldNext = 1u;
+        s_uiWorldSimTickSeq.store(uiWorldNext, std::memory_order_release);
+    }
+}
+
+// Temporarily presents interpolated rigid-body/ragdoll transforms from Havok's swept motion state at t = T_{n-1} +
+// alpha * dT. When called inside SimInterp::ScopedPresentation, apSaveFn snapshots each touched scene-graph node and
+// ancestor bound before mutation so ~ScopedPresentation restores exact T_n simulation transforms after rendering.
+void bhkWorld::SyncInterpolatedBodies(
+    bhkWorld* apWorld, PSAVEINTERPNODEFUNC apSaveFn, void* apSaveCtx)
+{
+    if (!apWorld || !bhkWorld::bFixedStepInterp)
+        return;
+    hkWorld* pw = apWorld->GethkWorld();
+    if (!pw)
+        return;
+    const hkArray<hkSimulationIsland*>& kIslands = pw->getActiveSimulationIslands();
+    for (int i = 0; i < kIslands.getSize(); ++i)
+    {
+        hkSimulationIsland* pIsland = kIslands[i];
+        if (!pIsland)
+            continue;
+        const hkArray<hkEntity*>& kEntities = pIsland->getEntities();
+        for (int j = 0; j < kEntities.getSize(); ++j)
+        {
+            hkEntity* pEntity = kEntities[j];
+            if (!pEntity || !pEntity->hasProperty(bhkNiCollisionObject::GetRTTIPtrID()))
+                continue;
+            bhkNiCollisionObject* pNiCol = bhkNiCollisionObject::Getbhk(pEntity);
+            if (!pNiCol || !pNiCol->QActive() || pNiCol->QKeyframe() || pNiCol->QReset())
+                continue;
+            if (!NiIsKindOf(bhkCollisionObject, pNiCol))
+                continue;
+            bhkCollisionObject* pCol = static_cast<bhkCollisionObject*>(pNiCol);
+            bhkRigidBody* pBody = NiDynamicCast(bhkRigidBody, pCol->GetWorldObject());
+            if (!pBody || !**pBody || !pBody->QOkToMove() || pBody->GetMotionType() >= hkMotion::MOTION_KEYFRAMED)
+                continue;
+            bool bBlendDynamic = false;
+            if (NiIsKindOf(bhkBlendCollisionObject, pCol))
+            {
+                bhkBlendCollisionObject* pBlend = static_cast<bhkBlendCollisionObject*>(pCol);
+                if (pBlend->QHeirGain() != 0.0f)
+                    continue;
+                if (pBlend->QVelGain() != 0.0f && !pBlend->QBlendPos())
+                    continue;
+                bBlendDynamic = true;
+            }
+            NiAVObject* pTarget = pCol->GetTargetObject();
+            if (!pTarget)
+                continue;
+            if (apSaveFn)
+                apSaveFn(pTarget, apSaveCtx);
+            NiTransform kPrevWorld = pTarget->GetWorldTransform();
+            const bool bWasNotify = pCol->QNotify();
+            if (bWasNotify)
+                pCol->SetNotify(false);
+            if (bBlendDynamic)
+                pCol->bhkCollisionObject::hktoNiTransform();
+            else
+                pCol->hktoNiTransform();
+            if (bWasNotify)
+                pCol->SetNotify(true);
+            if (pTarget->GetWorldTransform() != kPrevWorld)
+            {
+                UpdateInterpolatedHierarchy(pTarget, kPrevWorld, apSaveFn, apSaveCtx);
+                if (apSaveFn)
+                {
+                    const NiBound& kTargetBound = pTarget->GetWorldBound();
+                    const float fChildR = kTargetBound.GetRadius();
+                    if (fChildR > 0.0f)
+                    {
+                        for (NiNode* pUp = pTarget->GetParent(); pUp; pUp = pUp->GetParent())
+                        {
+                            NiBound kAncBound = pUp->GetWorldBound();
+                            const float fAncR = kAncBound.GetRadius();
+                            if (fAncR >= fChildR)
+                            {
+                                const float fDiffR = fAncR - fChildR;
+                                if ((kAncBound.GetCenter() - kTargetBound.GetCenter()).SqrLength() <= fDiffR * fDiffR)
+                                    break;
+                            }
+                            apSaveFn(pUp, apSaveCtx);
+                            if (fAncR <= 0.0f)
+                                kAncBound = kTargetBound;
+                            else
+                                kAncBound.Merge(&kTargetBound);
+                            pUp->SetWorldBound(kAncBound);
+                        }
+                    }
+                }
+                else
+                {
+                    for (NiNode* pUp = pTarget->GetParent(); pUp; pUp = pUp->GetParent())
+                        pUp->UpdateWorldBound();
+                }
+            }
+        }
+    }
+}
 #endif
 
 // GLOBAL PC1.2.1 0x00B2E2E4 XB1.2.1 ? PC1.2 0x006E3450 PC1.1 0x00AE4D98 PC1.0 0x00ACF788 XB1.0 ?. Name src: OR PDB
@@ -2434,6 +2783,189 @@ UInt32 bhkWorld::iUpdateType;
 void bhkWorld::SetDeltaTime(float afDeltaTime, bool abQuickSimulate)
 {
     bhkWorld::fBSDeltaTime = afDeltaTime;
+#ifdef VIBLIVION
+    const double dStep = (double)bhkWorld::QFixedStep();
+    if (afDeltaTime <= 0.0f)
+    {
+        s_uiSimTicks = 0;
+        s_fSimStep = 0.0f;
+        bhkWorld::iSteps = 0;
+        bhkWorld::fStepTime = 0.0f;
+        bhkWorld::fDeltaTime = 0.0f;
+        bhkWorld::fTimeRemainder = s_havokRemainder > 0.0 ? (float)s_havokRemainder : 0.0f;
+        float fHkAlpha = (float)(s_havokRemainder / dStep);
+        if (fHkAlpha < 0.0f)
+            fHkAlpha = 0.0f;
+        else if (fHkAlpha > 1.0f)
+            fHkAlpha = 1.0f;
+        bhkWorld::fHavokInterpAlpha = fHkAlpha;
+        if (s_bSub60Active)
+            bhkWorld::fInterpAlpha = 1.0f;
+        else
+        {
+            const double dDenom = s_dLastWorldSimStep > 1e-6 ? s_dLastWorldSimStep : dStep;
+            float fWorldAlpha = (float)(1.0 - (dStep - s_havokRemainder) / dDenom);
+            if (fWorldAlpha < 0.0f)
+                fWorldAlpha = 0.0f;
+            else if (fWorldAlpha > 1.0f)
+                fWorldAlpha = 1.0f;
+            bhkWorld::fInterpAlpha = fWorldAlpha;
+        }
+        return;
+    }
+    double dElapsed = (double)afDeltaTime;
+    if (dElapsed > 166.66667)
+        dElapsed = 166.66667;
+    // Unified C^0/C^1-continuous 60 Hz simulation-ceiling clock:
+    // - Havok's rigid-body solver always accumulates into a fixed 1/60 s phase (s_havokRemainder) with causal swept-
+    //   transform presentation (fHavokInterpAlpha = s_havokRemainder / dStep), keeping swinging signs, chains, and
+    //   ragdolls completely uniform across non-divisor sub-60 rates (40/45/50 FPS) as well as VRR and > 60 FPS.
+    // - World/AI/animation/character simulation runs 0..1 fixed 1/60 s ticks at >= 60 FPS and 1 native-delta tick
+    //   (fInterpAlpha = 1.0f, 0 ms lag) at < 60 FPS, re-locking T_world == T_hk without discontinuity on recovery.
+    const double dEps = 1e-5;
+    const UInt32 uiMaxHavokSteps = abQuickSimulate ? 2u : 3u;
+    const double dHkNext = s_havokRemainder + dElapsed;
+    if (!s_bSub60Active)
+    {
+        if (dHkNext + dEps < dStep)
+        {
+            s_havokRemainder = dHkNext;
+            s_uiSimTicks = 0;
+            s_fSimStep = 0.0f;
+            bhkWorld::iSteps = 0;
+            bhkWorld::fStepTime = 0.0f;
+            bhkWorld::fDeltaTime = 0.0f;
+            s_lookLeadSeconds += dElapsed;
+            if (s_lookLeadSeconds > dStep)
+                s_lookLeadSeconds = dStep;
+        }
+        else if (dHkNext < 2.0 * dStep - dEps)
+        {
+            s_havokRemainder = dHkNext - dStep;
+            if (s_havokRemainder < 0.0)
+                s_havokRemainder = 0.0;
+            s_uiSimTicks = 1;
+            s_fSimStep = (float)dStep;
+            s_dLastWorldSimStep = dStep;
+            bhkWorld::iSteps = 1;
+            bhkWorld::fStepTime = (float)dStep;
+            bhkWorld::fDeltaTime = (float)dStep;
+            s_lookLeadSeconds = s_lookLeadSeconds + dElapsed - dStep;
+            if (s_lookLeadSeconds < 0.0)
+                s_lookLeadSeconds = 0.0;
+            else if (s_lookLeadSeconds > dStep)
+                s_lookLeadSeconds = dStep;
+        }
+        else
+        {
+            double dVarStep = dElapsed - (dStep - s_havokRemainder);
+            if (dVarStep < dStep)
+                dVarStep = dStep;
+            s_bSub60Active = true;
+            s_havokRemainder = dHkNext;
+            UInt32 uiHkSteps = 0;
+            while (uiHkSteps < uiMaxHavokSteps && s_havokRemainder + dEps >= dStep)
+            {
+                s_havokRemainder -= dStep;
+                if (s_havokRemainder < 0.0)
+                    s_havokRemainder = 0.0;
+                ++uiHkSteps;
+            }
+            if (uiHkSteps == 0)
+            {
+                uiHkSteps = 1;
+                s_havokRemainder = 0.0;
+            }
+            if (s_havokRemainder > dStep)
+                s_havokRemainder = dStep;
+            s_uiSimTicks = 1;
+            s_fSimStep = (float)dVarStep;
+            s_dLastWorldSimStep = dVarStep;
+            s_lookLeadSeconds = 0.0;
+            bhkWorld::iSteps = uiHkSteps;
+            bhkWorld::fStepTime = (float)dStep;
+            bhkWorld::fDeltaTime = (float)(uiHkSteps * dStep);
+        }
+    }
+    else
+    {
+        if (dElapsed >= dStep - dEps)
+        {
+            s_havokRemainder = dHkNext;
+            UInt32 uiHkSteps = 0;
+            while (uiHkSteps < uiMaxHavokSteps && s_havokRemainder + dEps >= dStep)
+            {
+                s_havokRemainder -= dStep;
+                if (s_havokRemainder < 0.0)
+                    s_havokRemainder = 0.0;
+                ++uiHkSteps;
+            }
+            if (uiHkSteps == 0)
+            {
+                uiHkSteps = 1;
+                s_havokRemainder = 0.0;
+            }
+            if (s_havokRemainder > dStep)
+                s_havokRemainder = dStep;
+            s_uiSimTicks = 1;
+            s_fSimStep = (float)dElapsed;
+            s_dLastWorldSimStep = dElapsed;
+            s_lookLeadSeconds = 0.0;
+            bhkWorld::iSteps = uiHkSteps;
+            bhkWorld::fStepTime = (float)dStep;
+            bhkWorld::fDeltaTime = (float)(uiHkSteps * dStep);
+        }
+        else
+        {
+            s_bSub60Active = false;
+            s_lookLeadSeconds = 0.0;
+            if (dHkNext + dEps >= dStep)
+            {
+                const double dSyncWorldStep = 2.0 * dStep - s_havokRemainder;
+                s_havokRemainder = dHkNext - dStep;
+                if (s_havokRemainder < 0.0)
+                    s_havokRemainder = 0.0;
+                s_uiSimTicks = 1;
+                s_fSimStep = (float)dSyncWorldStep;
+                s_dLastWorldSimStep = dSyncWorldStep;
+                bhkWorld::iSteps = 1;
+                bhkWorld::fStepTime = (float)dStep;
+                bhkWorld::fDeltaTime = (float)dStep;
+            }
+            else
+            {
+                const double dSyncWorldStep = dStep - s_havokRemainder;
+                s_havokRemainder = dHkNext;
+                s_uiSimTicks = 1;
+                s_fSimStep = (float)dSyncWorldStep;
+                s_dLastWorldSimStep = dSyncWorldStep;
+                bhkWorld::iSteps = 0;
+                bhkWorld::fStepTime = 0.0f;
+                bhkWorld::fDeltaTime = 0.0f;
+            }
+        }
+    }
+    bhkWorld::fTimeRemainder = s_havokRemainder > 0.0 ? (float)s_havokRemainder : 0.0f;
+    float fHkAlpha = (float)(s_havokRemainder / dStep);
+    if (fHkAlpha < 0.0f)
+        fHkAlpha = 0.0f;
+    else if (fHkAlpha > 1.0f)
+        fHkAlpha = 1.0f;
+    bhkWorld::fHavokInterpAlpha = fHkAlpha;
+    if (s_bSub60Active)
+        bhkWorld::fInterpAlpha = 1.0f;
+    else
+    {
+        const double dDenom = s_dLastWorldSimStep > 1e-6 ? s_dLastWorldSimStep : dStep;
+        float fWorldAlpha = (float)(1.0 - (dStep - s_havokRemainder) / dDenom);
+        if (fWorldAlpha < 0.0f)
+            fWorldAlpha = 0.0f;
+        else if (fWorldAlpha > 1.0f)
+            fWorldAlpha = 1.0f;
+        bhkWorld::fInterpAlpha = fWorldAlpha;
+    }
+    return;
+#else
     bhkWorld::fDeltaTime = afDeltaTime + bhkWorld::fTimeRemainder;
     if (bhkWorld::fDeltaTime > 166.66667f)
         bhkWorld::fDeltaTime = 166.66667f;
@@ -2444,28 +2976,6 @@ void bhkWorld::SetDeltaTime(float afDeltaTime, bool abQuickSimulate)
         return;
     }
     unsigned int imaxSteps = abQuickSimulate ? 2 : 3;
-#ifdef VIBLIVION
-    if (bhkWorld::bFixedStepInterp)
-    {
-        // Whole steps only (mode 0's odd-sized half steps made bodies stutter at high fps). Up to 4 catch-up steps
-        // hold real time down to 15 fps at 1/60; the rest is dropped.
-        const float fstep = bhkWorld::fMaxStepTime;
-        unsigned int isteps = (unsigned int)(bhkWorld::fDeltaTime / fstep);
-        if (isteps > 4)
-            isteps = 4;
-        float fremainder = bhkWorld::fDeltaTime - isteps * fstep;
-        if (fremainder > fstep)
-            fremainder = fstep;
-        else if (fremainder < 0.0f)
-            fremainder = 0.0f;
-        bhkWorld::iSteps = isteps;
-        bhkWorld::fStepTime = fstep;
-        bhkWorld::fDeltaTime = isteps * fstep;
-        bhkWorld::fTimeRemainder = fremainder;
-        bhkWorld::fInterpAlpha = fremainder / fstep;
-        return;
-    }
-#endif
     switch (bhkWorld::iUpdateType)
     {
     case 0:
@@ -2529,6 +3039,7 @@ void bhkWorld::SetDeltaTime(float afDeltaTime, bool abQuickSimulate)
         }
     }
     }
+#endif
 }
 
 // Returns a chunk to the Havok thread memory using the size stored in the object header.

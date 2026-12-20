@@ -1,6 +1,7 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/shadowscenenode.cpp).
 #include "OblivionVersion.h"
 #ifdef VIBLIVION
+#include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
 #include "RenderThread.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
@@ -649,9 +650,29 @@ void ShadowSceneNode::OnVisible(NiCullingProcess& arCuller)
     NiNode::OnVisible(arCuller);
     pshaderAccum->bDrawOnFinish = true;
 #ifdef VIBLIVION
-    // The scene is culled: main can go on to the next frame.
+    // The scene is culled: snapshot all active scene lights while SimInterp and LightFrameInterp are still active so
+    // draw passes never read live NiLight transforms/dimmers while main advances the next frame.
     if (g_bRtSceneCull)
     {
+        for (NiTListIterator kPos = lLightList.GetHeadPos(); kPos;)
+        {
+            ShadowSceneLight* pEntry = lLightList.GetNext(kPos);
+            NiLight* pLight = pEntry ? pEntry->GetLight() : 0;
+            if (pLight)
+                WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
+        }
+        for (NiTListIterator kPos = lShadowLightList.GetHeadPos(); kPos;)
+        {
+            ShadowSceneLight* pEntry = lShadowLightList.GetNext(kPos);
+            NiLight* pLight = pEntry ? pEntry->GetLight() : 0;
+            if (pLight)
+                WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
+        }
+        if (pSunLight && pSunLight->GetLight())
+        {
+            NiLight* pLight = pSunLight->GetLight();
+            WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
+        }
         g_bRtSceneCull = false;
         RenderThreadRelease();
     }

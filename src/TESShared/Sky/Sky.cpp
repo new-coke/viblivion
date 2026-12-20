@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Sky/Sky.cpp).
 #include "BSShader/ShadowLightShader.h"
+#ifdef VIBLIVION
+#include "RenderThread.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -393,8 +396,13 @@ void Sky::UpdateWind()
         afDirection[0] = (float)(sin(fAngle) * 15.0f);
         float fAngle2 = (float)(fAngle * 0.7f);
         afDirection[1] = (float)(cos(fAngle2) * 15.0f);
-        ShadowLightShader::ShadowProjTransform.x = afDirection[0];
-        ShadowLightShader::ShadowProjTransform.y = afDirection[1];
+#ifdef VIBLIVION
+        if (!RenderThreadBusyOnMain())
+#endif
+        {
+            ShadowLightShader::ShadowProjTransform.x = afDirection[0];
+            ShadowLightShader::ShadowProjTransform.y = afDirection[1];
+        }
 #endif
     }
 }

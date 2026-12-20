@@ -2875,13 +2875,16 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 GetCurrentState()->Update(*this);
                 HK_TIMER_END();
 #ifdef VIBLIVION
-                // Match 60 Hz semi-implicit Euler jump parabola (v0*t + 0.5*g*t^2 + 0.5*g*t*(1/60)) at higher FPS:
-                // pre-shift Integrate(dt) vertical velocity by 0.5*g*(1/60 - dt) and undo after Integrate if unblocked.
+                // Match the 60 Hz semi-implicit Euler jump/fall parabola (v0*t + 0.5*g*t^2 + 0.5*g*t*(1/60)) on
+                // single-pass sub-60 FPS simulation ticks (dt > 1/60 s) while leaving synthetic PositionPlayer
+                // 0.16 s settle steps completely untouched (G-54).
                 bool bAirEulerAdjust = false;
                 float fPreAirVelZ = 0.0f;
                 float fPostAirRestoreZ = 0.0f;
                 const float fRefAirStep = 1.0f / 60.0f;
-                if (GetState() == HK_CHARACTER_IN_AIR && rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-6f)
+                const float fSimStep = bhkWorld::QSimStep();
+                if (GetState() == HK_CHARACTER_IN_AIR && bhkWorld::InSimulationTick()
+                    && rStep.m_deltaTime > fRefAirStep + 1e-6f && fabsf(ftotalTime - fSimStep) <= 1e-4f)
                 {
                     GethkWorld()->markForRead();
                     const float fGravZ = GethkWorld()->getGravity()(2);
@@ -2896,11 +2899,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 if (phkObject)
                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
                 brunIntegrate = true;
-#ifdef VIBLIVION
-                if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
-#else
                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
-#endif
                 {
                     // A still character touching the same points as last time does not need to move.
                     brunIntegrate = false;

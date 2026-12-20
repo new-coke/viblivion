@@ -30,8 +30,10 @@ void Calendar::InitGlobals()
     pGameDaysPassed = (TESGlobal*)TESForm::GetFormByNumericID(0x39);
     pTimeScale = (TESGlobal*)TESForm::GetFormByNumericID(0x3A);
 #ifdef VIBLIVION
+    TESGlobal::TrackWrites(pGameHour);
     dGameHour = 0.0;
     fLastGameHour = 0.0f;
+    uiLastHourWriteGen = 0;
     bHasGameHour = false;
 #endif
 }
@@ -74,6 +76,18 @@ float Calendar::GetHour()
     return Calendar_GetValue(pGameHour, 12.0f);
 }
 
+#ifdef VIBLIVION
+double Calendar::GetPreciseHour()
+{
+    if (!pGameHour)
+        return 12.0;
+    const float fCurHour = pGameHour->GetValue();
+    if (!bHasGameHour || fCurHour != fLastGameHour || TESGlobal::QTrackedWriteGen() != uiLastHourWriteGen)
+        return (double)fCurHour;
+    return dGameHour;
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00402C00 XB1.2.1 0x8255D780 PC1.2 0x00402C10 PC1.1 0x00402AC0 PC1.0 0x00402A00 XB1.0 ?.
 UInt32 Calendar::GetDaysPassed()
@@ -99,10 +113,11 @@ extern Setting* pGSDay[7];
 void Calendar::Update(float afSeconds)
 {
 #ifdef VIBLIVION
-    // Accumulate in IEEE-754 double to prevent float32 ULP drift at high frame rates, while resyncing whenever
-    // external game logic (load game, wait/sleep, fast travel, scripts, console) updates pGameHour directly.
+    // Accumulate sub-ULP fractional hours in IEEE-754 double so slow timescales (e.g. 0.1, 0.2, 1) do not freeze or
+    // quantize at fixed 60 Hz steps, while resyncing whenever external logic (load game, wait/sleep, fast travel,
+    // scripts, console, OBSE) writes pGameHour directly.
     float fCurHour = pGameHour->GetValue();
-    if (!bHasGameHour || fCurHour != fLastGameHour)
+    if (!bHasGameHour || fCurHour != fLastGameHour || TESGlobal::QTrackedWriteGen() != uiLastHourWriteGen)
         dGameHour = (double)fCurHour;
     double dHour = (double)pTimeScale->GetValue() * (double)afSeconds / 3600.0 + dGameHour;
     if (dHour > 24.0)
@@ -138,6 +153,7 @@ void Calendar::Update(float afSeconds)
     fLastGameHour = fHour;
     bHasGameHour = true;
     this->pGameHour->SetValue(fHour);
+    uiLastHourWriteGen = TESGlobal::QTrackedWriteGen();
 #else
     float fHour = pTimeScale->GetValue() * afSeconds / 3600.0f + pGameHour->GetValue();
     if (fHour > 24.0f)

@@ -3,6 +3,11 @@
 #include "TESShared/TESFile.h"
 #include "TESShared/TESGlobal.h"
 
+#ifdef VIBLIVION
+const TESGlobal* TESGlobal::s_pTrackedGlobal = 0;
+UInt32 TESGlobal::s_uiTrackedWriteGen = 0;
+#endif
+
 // FUNCTION PC1.2.1 0x004F9640 XB1.2.1 ? PC1.2 0x004F96D0 PC1.1 0x004EF280 PC1.0 0x004EF740 XB1.0 ?.
 TESGlobal::~TESGlobal()
 {
@@ -42,6 +47,9 @@ bool TESGlobal::Load(TESFile* apFile)
         {
         case 'VTLF':
             apFile->GetChunkData(fValue);
+#ifdef VIBLIVION
+            NoteTrackedWrite();
+#endif
             break;
         case 'MANF':
             apFile->GetChunkData(&this->cType, 1);
@@ -70,6 +78,9 @@ void TESGlobal::Copy(TESForm* apCopy)
         CopyAllComponents(apCopy);
         cType = pCopy->cType;
         fValue = pCopy->fValue;
+#ifdef VIBLIVION
+        NoteTrackedWrite();
+#endif
     }
 }
 

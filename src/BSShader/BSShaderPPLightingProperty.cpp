@@ -725,6 +725,14 @@ BSShaderPPLightingProperty::TextureEffectData::TextureEffectData()
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     fTextureUOffset = 0.0f;
     fTextureVOffset = 0.0f;
+#ifdef VIBLIVION
+    PrevFillColor = CurrentFillColor;
+    PrevRimColor = CurrentRimColor;
+    fPrevTextureUOffset = 0.0f;
+    fPrevTextureVOffset = 0.0f;
+    ucInterpTickCount = 0;
+    bHasPrevTick = false;
+#endif
     fEdgeExponent = 0.0f;
     fBoundDiameter = 0.0f;
     eSrcBlendMode = 2;
@@ -737,6 +745,14 @@ BSShaderPPLightingProperty::TextureEffectData::TextureEffectData()
     fTextureUOffset = 0.0f;
     puiType[1] = 1;
     fTextureVOffset = 0.0f;
+#ifdef VIBLIVION
+    PrevFillColor = CurrentFillColor;
+    PrevRimColor = CurrentRimColor;
+    fPrevTextureUOffset = 0.0f;
+    fPrevTextureVOffset = 0.0f;
+    ucInterpTickCount = 0;
+    bHasPrevTick = false;
+#endif
     puiType[2] = 1;
     fEdgeExponent = 0.0f;
     puiType[3] = 3;

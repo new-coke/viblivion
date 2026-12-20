@@ -1,5 +1,8 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/tallgrassshader.cpp).
 #include "Oblivion/BSFogProperty.h"
+#ifdef VIBLIVION
+#include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
+#endif
 #include "BSShader/BlurShader.h"
 #include "BSShader/BlurShader_P20.h"
 #include "BSShader/BoltShader.h"
@@ -810,7 +813,11 @@ void TallGrassShader::UpdateShadowLights(const NiSkinInstance* apSkin, const NiT
     TallGrassShader::pGroupedVertexConstants[6] = NiColorA(pSrc[12], pSrc[13], pSrc[14], pSrc[15]);
     NiLight* plight = ((ShadowSceneLight*)(UInt8*)BSShaderManager::pCurrentRenderPass->ppSceneLights[0])->GetLight();
     NiColor kColor = plight->GetDiffuseColor();
+#ifdef VIBLIVION
+    NiPoint3 kposition = SnapWorld(plight).m_Translate;
+#else
     NiPoint3 kposition = plight->GetWorldTranslate();
+#endif
     NiColor kRadius = plight->GetSpecularColor(); // radius in the specular slot
     *(NiColorA*)pfPointLightColor = NiColorA(kColor.r, kColor.g, kColor.b, 1.0f);
     *(NiColorA*)pfPointLightData = NiColorA(kposition.x, kposition.y, kposition.z, kRadius.r);
@@ -825,7 +832,11 @@ void TallGrassShader::UpdatePointLights(void* apTGSProp, const D3DXMATRIX* d3dIn
     NiColor plightcolor = plight->GetDiffuseColor();
     NiColorA kColorA(plightcolor.r, plightcolor.g, plightcolor.b, 1.0f);
     *(NiColorA*)pfPointLightColor = kColorA;
+#ifdef VIBLIVION
+    NiPoint3 lightPosition = SnapWorld(plight).m_Translate;
+#else
     NiPoint3 lightPosition = plight->GetWorldTranslate();
+#endif
     D3DXVECTOR3 kPosition(lightPosition.x, lightPosition.y, lightPosition.z);
     D3DXVECTOR3 kTransformed;
     D3DXVec3TransformCoord(&kTransformed, &kPosition, d3dInvWorld);

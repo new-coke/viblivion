@@ -120,6 +120,11 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     TESEffectShader* GetEffectShader() { return pEffectData; }
+#ifdef VIBLIVION
+    // Exposes the outer particle aura node (enchanted weapon flames/frost/sparks and target spell hit particles)
+    // to SimInterp so world-attached particle nodes interpolate smoothly across 60 Hz simulation ticks.
+    NiNode* GetParticleNode() const { return spParticleNode; }
+#endif
 };
 
 #endif

@@ -941,7 +941,8 @@ SETTING_VALUE JournaledValue(Setting* apSetting)
 void AlignPhysicsStep()
 {
 #ifdef VIBLIVION
-    bhkWorld::ResetTimeRemainder();
+    const bool bSub60Clamp = appTimer.QClampMs() > (1000.0f / 60.0f + 0.01f);
+    bhkWorld::ResetTimeRemainder(bSub60Clamp);
 #endif
 }
 
@@ -955,6 +956,7 @@ bool ApplyLiveSettings()
     if (bhkWorld::bFixedStepInterp != bBefore)
     {
         bhkWorld::fInterpAlpha = 0.0f;
+        bhkWorld::fHavokInterpAlpha = 0.0f;
         return true;
     }
 #endif

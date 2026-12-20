@@ -516,15 +516,35 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static float QDeltaTime() { return fDeltaTime; }
 #ifdef VIBLIVION
-    // Fixed-step physics (iUpdateType 0 and bPhysicsInterpolation): SetDeltaTime takes whole fMaxStepTime steps
-    // and keeps the rest; fInterpAlpha = rest / step places each body between its last two states.
+    // Unified 60 Hz simulation-ceiling clock: >= 60 FPS runs 0 or 1 fixed 1/60 s simulation tick per display frame with
+    // causal [T_{n-1}, T_n] interpolation; < 60 FPS runs 1 live native-delta simulation tick (alpha = 1.0, 0 ms lag)
+    // while stepping Havok's rigid-body solver 1..(abQuickSimulate ? 2 : 3) times at fixed 1/60 s with causal sub-step
+    // rigid-body interpolation (fHavokInterpAlpha) so swinging signs/ragdolls never beat-judder at non-divisor rates.
+    typedef void (*PSAVEINTERPNODEFUNC)(NiAVObject* apObject, void* apContext);
     static bool bFixedStepInterp;
     static float fInterpAlpha;
-    static float QFixedStep() { return fMaxStepTime; }
+    static float fHavokInterpAlpha;
+    static float QReferenceStep() { return 1.0f / 60.0f; }
+    static float QFixedStep();
     static UInt32 QUpdateType() { return iUpdateType; }
     static UInt32 QSteps() { return iSteps; }
-    // Repro.cpp: the next physics step starts a whole step from now, so a script's lines land on the same phase.
-    static void ResetTimeRemainder() { fTimeRemainder = 0.0f; }
+    static UInt32 QSimTicks();
+    static float QSimStep();
+    static float QLookLeadSeconds();
+    static void SetClockStep(bool abAdvance);
+    static void PauseClock();
+    static void ResetTimeRemainder(bool abSub60 = false);
+    static void CenterTimeRemainder();
+    static void ResetClock();
+    static void NotifyWorldReplaced();
+    static bool ConsumeWorldReplaced();
+    static bool InSimulationTick();
+    static void SetInSimulationTick(bool abActive);
+    static UInt32 QSimTickSeq();
+    static UInt32 QWorldSimTickSeq();
+    static void AdvanceSimTickSeq(bool abWorldSimActive);
+    static void SyncInterpolatedBodies(
+        bhkWorld* apWorld, PSAVEINTERPNODEFUNC apSaveFn = 0, void* apSaveCtx = 0);
 #endif
     // Adds a world object to the Havok world.
     // Name & args src: OR PDB.

@@ -50,10 +50,35 @@ public:
     float GetValue() { return this->fValue; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    void SetValue(float aValue) { fValue = aValue; }
+    void SetValue(float aValue)
+    {
+        fValue = aValue;
+#ifdef VIBLIVION
+        NoteTrackedWrite();
+#endif
+    }
+#ifdef VIBLIVION
+    static void TrackWrites(const TESGlobal* apGlobal) { s_pTrackedGlobal = apGlobal; }
+    static UInt32 QTrackedWriteGen() { return s_uiTrackedWriteGen; }
+    void NoteTrackedWrite() const
+    {
+        if (this == s_pTrackedGlobal)
+            ++s_uiTrackedWriteGen;
+    }
+private:
+    static const TESGlobal* s_pTrackedGlobal;
+    static UInt32 s_uiTrackedWriteGen;
+public:
+#endif
 #ifdef VIBLIVION_OBSE
     // OBSE's compound assignments (+= etc.) on globals.
-    float& ValueRef() { return fValue; }
+    float& ValueRef()
+    {
+#ifdef VIBLIVION
+        NoteTrackedWrite();
+#endif
+        return fValue;
+    }
 #endif
 };
 

@@ -210,7 +210,11 @@ UInt32 PrecipitationShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinI
                     spPass->SetVertexShader(PrecipitationShader::spVertexShader[0]);
                 spPass->SetPixelShader(PrecipitationShader::spPixelShader[0]);
             }
+#ifdef VIBLIVION
+            fParams.x = ParticleShader::GetEffectivePrecipTimer(g_fPrecipitationTimer);
+#else
             fParams.x = g_fPrecipitationTimer;
+#endif
             pProperty->GetParameters(kVelocity, kMin, kMax, fParams.z);
             m_kPasses.SetAt(m_uiPassCount, spPass);
             ++m_uiPassCount;

@@ -253,7 +253,7 @@ void DialogMenu::DoIdle()
         g_bDialogVoicePaused = false;
     }
 #ifdef VIBLIVION
-    if (pSpeaker && pspeakerProcess)
+    if (pSpeaker && pspeakerProcess && Interface::GetMenuMode())
 #else
     if (pSpeaker)
 #endif

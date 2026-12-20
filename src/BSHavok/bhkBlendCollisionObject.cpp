@@ -483,13 +483,7 @@ void bhkBlendCollisionObject::hktoNiTransform()
         HK2NI(&nit.m_Translate, &hkt.getTranslation());
         if (bhkNiCollisionObject::eSyncMode == bhkNiCollisionObject::SYNC_BOTH)
             SetTransform(nit);
-#ifdef VIBLIVION
-        // No step this frame: retail used 1/1 s, leaving the keyframed body nearly still; aim at the next step.
-        float finvDelta = (fdelta != 0.0f) ? 1.0f / fdelta
-            : (bhkWorld::bFixedStepInterp ? 1.0f / bhkWorld::QFixedStep() : 1.0f);
-#else
         float finvDelta = (fdelta != 0.0f) ? 1.0f / fdelta : 1.0f;
-#endif
         float fBodyBlend = bblendPos ? 1.0f : fVelGain;
         prb->ApplyKeyframe(pos, rot, finvDelta, fBodyBlend);
         break;

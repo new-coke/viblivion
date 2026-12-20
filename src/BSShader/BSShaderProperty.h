@@ -1293,6 +1293,15 @@ public:
         NiColorA RimColor;                  // 3C. Name src: OR PDB
         float fTextureUOffset;      // 4C. Name src: FNV PDB
         float fTextureVOffset;      // 50. Name src: FNV PDB
+#ifdef VIBLIVION
+        // Previous 60 Hz tick state for causal T_{n-1} + alpha * dT interpolation of membrane UVs and fill/rim pulse.
+        NiColorA PrevFillColor;
+        NiColorA PrevRimColor;
+        float fPrevTextureUOffset;
+        float fPrevTextureVOffset;
+        UInt8 ucInterpTickCount;
+        bool bHasPrevTick;
+#endif
         float fEdgeExponent;        // 54. Name src: FNV PDB
         float fBoundDiameter;       // 58. Name src: FNV PDB
         UInt32 eSrcBlendMode;                  // 5C. Name src: FNV PDB

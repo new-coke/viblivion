@@ -57,4 +57,48 @@ protected:
     void CopyMembers(NiPSysUpdateCtlr* pkDest, NiCloningProcess& kCloning);
 };
 
+#ifdef VIBLIVION
+class NiParticles;
+class NiPoint3;
+class NiColorA;
+
+// Under the simulation tick (Main::OnIdle) particle systems advance only on tick frames. Each tick notes the systems
+// it updated; Main::DrawWorld opens a ScopedLead around the world draw that builds pooled render-frame particle views
+// at t = T_{n-1} + alpha * dT (or snapshots T_n arrays when alpha == 1.0 on the render thread) while immediately
+// restoring pkData to exact T_n simulation state before RenderThreadRelease(), keeping simulation state, randomness,
+// and emitter lifetimes untouched with zero per-frame heap churn or main/render-thread data races.
+namespace PSysFrameLead
+{
+    struct RenderView
+    {
+        UInt16 usCount;
+        const NiPoint3* pkVertices;
+        const float* pfRotAngles;
+        const float* pfSizes;
+        const float* pfRadii;
+        const NiColorA* pkColors;
+    };
+
+    void BeginTicks(float afMaxBaseTickStep);  // main thread, before each simulation tick
+    void EndTicks();                           // main thread, after simulation ticks
+    void Retire();                             // main thread, release retired systems when worker tasks are idle
+    void Reset();                              // world replaced: retire all noted systems and release pooled buffers
+    const RenderView* FindRenderView(const NiParticles* apParticles);
+
+    class ScopedLead
+    {
+    public:
+        ScopedLead(bool abEnable, float afAlpha, bool abAllowRetire, bool abSnapshotForRenderThread = false);
+        ~ScopedLead();
+        void RestoreMeshes();
+
+    private:
+        ScopedLead(const ScopedLead&);
+        ScopedLead& operator=(const ScopedLead&);
+        bool m_bActive;
+        bool m_bMeshesRestored;
+    };
+}
+#endif
+
 #endif

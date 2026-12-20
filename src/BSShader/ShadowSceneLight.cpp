@@ -1283,6 +1283,9 @@ WadingWaterData::~WadingWaterData()
     pWadingWaterGeometry = 0;
     spSimHeightMap = 0;
     spSimNormalMap = 0;
+#ifdef VIBLIVION
+    spPrevSimHeightMap = 0;
+#endif
 }
 
 // Name src: FNV PDB.
