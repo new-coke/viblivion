@@ -102,29 +102,34 @@ void GamepadUI::Dispatch(InterfaceManager* apManager)
     if (Interface::GetMenuMode())
     {
         SInt32 iRX = 0, iRY = 0;
+        float fFull;
         if (pcontrols->IsPadInUse())
         {
-            pcontrols->GetStickAxes(2, &iRX, &iRY);   // the controller's right stick
+            pcontrols->GetStickAxes(2, &iRX, &iRY);   // the controller's right stick, +/-32767
             iRY = -iRY;   // the stick is up-positive, the cursor goes up when pushed up
+            fFull = 32767.0f;
         }
         else
         {
             SInt32 iRaw = pcontrols->GetRawPadIndex();
             if (iRaw >= 0)
-            {   // the look axes are the right stick on these pads (swap and ini remaps included)
+            {
+                // The look axes are the right stick on these pads (swap and ini remaps included);
+                // the port fills joystick axes at the DirectInput property range, +/-100.
                 iRX = pcontrols->GetJoystickAxis(iRaw, iJoystickLookLeftRight.uValue.i);
                 iRY = pcontrols->GetJoystickAxis(iRaw, iJoystickLookUpDown.uValue.i);
             }
+            fFull = 100.0f;
         }
-        float fLen = sqrtf((float)(iRX * iRX + iRY * iRY)) / 32767.0f;
+        float fLen = sqrtf((float)(iRX * iRX + iRY * iRY)) / fFull;
         if (fLen > 0.03f)
         {
             if (fLen > 1.0f)
                 fLen = 1.0f;
             float fSpeed = fXenonMenuStickMapCursorMaxSpeed.uValue.f * fLen * StickScale();
             InterfaceManager* pim = InterfaceManager::Instance(false, true);
-            float fX = ((float)pim->GetCursorX() + (float)iRX / 32767.0f * fSpeed) / (float)InterfaceManager::GetScreenWidth();
-            float fY = ((float)pim->GetCursorY() + (float)iRY / 32767.0f * fSpeed) / (float)InterfaceManager::GetScreenHeight();
+            float fX = ((float)pim->GetCursorX() + (float)iRX / fFull * fSpeed) / (float)InterfaceManager::GetScreenWidth();
+            float fY = ((float)pim->GetCursorY() + (float)iRY / fFull * fSpeed) / (float)InterfaceManager::GetScreenHeight();
             Interface::SetCursorPos(min(1.0f, max(0.0f, fX)), min(1.0f, max(0.0f, fY)));
         }
     }
