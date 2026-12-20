@@ -558,13 +558,6 @@ void Controls::UpdateMouse(float afTime)
 // GetUserAction's menu path on the Xbox: the action's pad buttons with the menu toggles.
 SInt32 Controls::GetMenuControl(SInt32 aiToggle, SInt32 aiUnk, USERACTIONS aeAction)
 {
-#ifdef VIBLIVION_SDL
-    // Menus also read the raw joystick column: a raw pad never sets bPadActive, so the pad map
-    // alone would leave its buttons dead in menu mode (e.g. closing the menus with Menu Mode).
-    if ((UInt32)aeAction < 0x1D && GetRawPadIndex() >= 0 && cControlMap[DEVICE_JOYRAW][aeAction] != 0xFF)
-        return GetPadAction(aeAction, (TOGGLE_FLAGS)aiToggle)
-            | GetMappedActionPerformed(DEVICE_JOYRAW, cControlMap[DEVICE_JOYRAW][aeAction], (TOGGLE_FLAGS)aiToggle);
-#endif
     return GetPadAction(aeAction, (TOGGLE_FLAGS)aiToggle);
 }
 
