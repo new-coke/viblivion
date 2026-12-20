@@ -2545,7 +2545,6 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
         // likely causes (missing Data/mod asset, wrong working dir) instead of claiming Data is always missing.
         if (!pxmlstorage)
         {
-            gb_Parse_Error = true;
             char acBuffer[0x400];
             // snprintf, not _snprintf: the latter leaves the buffer unterminated when the text is truncated.
             snprintf(acBuffer, sizeof(acBuffer),
@@ -2553,7 +2552,6 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
                      "The file is missing or unreadable. Check that Data/ (and any mod) contains this menu file "
                      "and that the game is running from the correct folder.",
                      apName ? apName : "<unknown>");
-            acBuffer[sizeof(acBuffer) - 1] = 0;
             // A fatal startup failure has to report failure; exit code 0 reads as a clean shutdown.
             MessageBoxA(0, acBuffer, "Oblivion", MB_OK | MB_ICONERROR);
             ExitProcess(1);
