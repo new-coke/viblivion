@@ -1801,11 +1801,11 @@ void ControlsMenu::IdleBindings()
             pTiles[7]->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);   // swap sticks needs a pad
         if (!s_bModLayout)
         {
-            // The look-axis swap lives in the raw-joystick poll path: dead row on other pads.
+            // Show the real setting state, clickable like the stick-swap button: any pad enables it.
             if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
             {
                 SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
-                pSwapLook->Set(Tile::eTarget, iPadState == 2 ? 2.0f : 1.0f);
+                pSwapLook->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);
             }
         }
         bUpdate = 1;   // the binding cells show Button N or glyphs per pad type
@@ -2089,7 +2089,7 @@ bool ControlsMenu::Create()
             if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
             {
                 pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
-                pSwapLook->Set(Tile::eTarget, ProbePadState() == 2 ? 2.0f : 1.0f);
+                pSwapLook->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);   // same rule as the stick-swap button
             }
             if (pMenu->pTiles[7])
             {
