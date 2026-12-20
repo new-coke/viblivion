@@ -768,6 +768,8 @@ void Controls::ResetControlMap(SInt32 scheme)
 #endif
     {
 #ifdef VIBLIVION_SDL
+        if (scheme == 3)
+            SetRawJoystickDefaults();   // reset-all cleared the raw row: fill it with the fresh layout
         if (port::InputPadIsController(0))
         {
             SetXboxJoystickDefaults();
@@ -785,7 +787,9 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[2][6] = 8;
         cControlMap[2][4] = 9;
         cControlMap[2][16] = 10;
-        cControlMap[2][29] = 11;
+#ifndef VIBLIVION_SDL
+        cControlMap[2][29] = 11;   // retail writes one byte past the 0x1D actions; the SDL map has the raw row there
+#endif
         cControlMap[2][18] = 32;
         cControlMap[2][19] = 33;
         cControlMap[2][20] = 34;
