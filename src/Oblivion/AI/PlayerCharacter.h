@@ -452,6 +452,8 @@ public:
     void SetXboxJoystickDefaults();
     // Applies it when an Xbox-layout pad is in and no joystick binding is set.
     void BindUnboundXboxJoystick();
+    // The same layout, by Xbox button order, on an unbound raw joystick; skips buttons the pad lacks.
+    void SetRawJoystickDefaults();
     // The XGamePad button an action's joystick binding presses (cPadControlMap's numbering), A when unbound.
     SInt32 GetActionPadButton(USERACTIONS aeAction);
 #endif

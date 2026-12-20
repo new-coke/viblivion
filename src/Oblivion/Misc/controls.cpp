@@ -1808,6 +1808,7 @@ void Controls::BindUnboundXboxJoystick()
         fJoystickMoveFBMult.uValue.f = 0.97f;
     if (fJoystickMoveLRMult.uValue.f >= 0.98f)
         fJoystickMoveLRMult.uValue.f = 0.97f;
+    SetRawJoystickDefaults();   // a raw pad with nothing bound gets its own column filled
     if (!port::InputPadIsController(0))
         return;
 #ifdef __SWITCH__
@@ -1823,6 +1824,39 @@ void Controls::BindUnboundXboxJoystick()
             return;
     }
     SetXboxJoystickDefaults();
+}
+
+// Generic pads number their buttons in the Xbox order far more often than not, so the raw column
+// starts from the same layout. Buttons and hats the pad does not report stay unbound, and a row
+// that was ever bound (an ini written by this build) keeps exactly what it saved.
+void Controls::SetRawJoystickDefaults()
+{
+    SInt32 iRaw = GetRawPadIndex();
+    if (iRaw < 0)
+        return;
+    for (SInt32 i = 0; i < 0x1D; ++i)
+    {
+        if (cControlMap[DEVICE_JOYRAW][i] != 0xFF)
+            return;
+    }
+    enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
+    struct { SInt32 eAction; UInt8 ucButton; } kaMap[] =
+    {
+        { UACTN_ACTIVATE, A }, { UACTN_MENUMODE, B }, { UACTN_RDYITEM, X }, { UACTN_JUMP, Y },
+        { UACTN_GRAB, LB }, { UACTN_CAST, RB }, { UACTN_RESTMENU, BACK }, { UACTN_CROUCH, LS },
+        { UACTN_TOGGLEPOV, RS }, { UACTN_BLOCK, LT }, { UACTN_USE, RT },
+    };
+    const SInt32 iButtons = GetButtonCount(iRaw);
+    for (UInt32 i = 0; i < sizeof(kaMap) / sizeof(kaMap[0]); ++i)
+    {
+        if (kaMap[i].ucButton < iButtons)
+            cControlMap[DEVICE_JOYRAW][kaMap[i].eAction] = kaMap[i].ucButton;
+    }
+    if (GetHatCount(iRaw) > 0)
+    {
+        for (SInt32 i = 0; i < 8; ++i)
+            cControlMap[DEVICE_JOYRAW][UACTN_QUICK1 + i] = (UInt8)(HAT_UP + i);
+    }
 }
 #endif
 
