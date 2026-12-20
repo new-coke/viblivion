@@ -313,18 +313,6 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
             DoClick(9, pTiles[eMore]);
             return true;
         }
-        // Page-1 option toggles (Invert Y / Swap sticks / Swap look axes).
-        if (aeButton == Interface::eButtonA)
-        {
-            Tile* pFocus = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
-            SInt32 iID = pFocus && pFocus->GetMenu() == this ? (SInt32)pFocus->GetFloat(Tile::eID) : 0;
-            // Only a tile the mouse pointer can click (same eTarget rule as InterfaceManager's dispatch).
-            if ((iID == 7 || iID == 8 || iID == SWAP_LOOK_ID) && pFocus->GetFloat(Tile::eTarget) == 2.0f)
-            {
-                DoClick(iID, pFocus);
-                return true;
-            }
-        }
         return false;
     }
     Tile* pFocus = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
