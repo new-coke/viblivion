@@ -618,15 +618,17 @@ namespace port
         {
             // A 4-axis legacy pad is one stick pair: axes 0 and 1 the left stick, axes 2 and 3 the
             // right stick. Engine look reads lZ for left/right and lRz for up/down; a linear copy
-            // stops at lRx and leaves the vertical half dead, so name the right-stick pair here and
-            // alias lRx/lRy the way the game-controller path above does. The usual order reports X
+            // stops at lRx and leaves the vertical half dead, so fill lRz from the right stick and
+            // retarget lZ with the toggle, keeping main's slots (lZ = axis 2, lRx = axis 3) intact
+            // so an iJoystickLook* axis setting behaves as on main. The usual order reports X
             // before Y; pads that report it reversed (e.g. MegaWorld 07b5:0312) turn "swap look
             // axes" on. Devices with more axes stay on the linear copy, where every axis the user
             // named in iJoystickLook* still reaches the engine.
             akState.lX = ReadAxis(0);
             akState.lY = ReadAxis(1);
-            akState.lZ = akState.lRx = ReadAxis(s_bSwapJoystickLookAxes ? 3 : 2);
-            akState.lRz = akState.lRy = ReadAxis(s_bSwapJoystickLookAxes ? 2 : 3);
+            akState.lZ = ReadAxis(s_bSwapJoystickLookAxes ? 3 : 2);
+            akState.lRx = ReadAxis(3);
+            akState.lRz = ReadAxis(s_bSwapJoystickLookAxes ? 2 : 3);
         }
         else
         {
