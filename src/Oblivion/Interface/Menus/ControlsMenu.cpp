@@ -1746,6 +1746,8 @@ void ControlsMenu::RefreshBindings()
     {
         Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
         SInt32 eAction = (SInt32)pRow->GetFloat(Tile::eUser8);
+        if (!s_bModLayout)   // built-in rows only: mod layouts position their own labels
+            pRow->Set(Tile::eUser1, BindingLabel(eAction));   // late-streamed texts relayout with the rest of the row
         UInt8 ucKey = GetBinding(eAction, DEVICE_KEYBOARD);
         UInt8 ucMouse = GetBinding(eAction, DEVICE_MOUSE);
         char acKey[16];
@@ -1886,11 +1888,11 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
     const float fMinDevice = 100.0f; // a device column never drops below this
     float afNeed[kBindingRows];
     SInt32 iCount = 0;               // measured entry widths, in row order
-    bool bRows = false;              // the list has rows: empty (mod layouts) never re-arms the window
+    SInt32 iRows = 0;               // row count: the window waits until every text has laid out
     for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = apList->xChildren.GetNext(node);
-        bRows = true;
+        iRows++;
         Tile* pLabel = pRow->GetChildByName("controls_template_label");
         float fNeed = pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f;
         if (fNeed > 24.0f && iCount < kBindingRows)
@@ -1932,7 +1934,7 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
             bChanged = true;
         }
     }
-    return bChanged || (bRows && !iCount);   // rows present but texts not laid out yet: keep the window open
+    return bChanged || (iRows > 0 && iCount < iRows);   // texts still arriving: keep refitting until every row measures
 }
 
 void ControlsMenu::IdleBindings()
