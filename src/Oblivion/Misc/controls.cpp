@@ -712,6 +712,9 @@ void Controls::ResetControlMap(SInt32 scheme)
                     cControlMap[0][i] = 0xFF;
                     cControlMap[1][i] = 0xFF;
                     cControlMap[2][i] = 0xFF;
+#ifdef VIBLIVION_SDL
+                    cControlMap[DEVICE_JOYRAW][i] = 0xFF;
+#endif
                 }
             }
             else
@@ -1003,7 +1006,11 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
     if (aeAction < 0x1D)
     {
         SInt32 iretVal = 0;
+#ifdef VIBLIVION_SDL
+        for (SInt32 n = 0; n <= DEVICE_JOYRAW; n++)   // the raw column reads its pad, not the controller's
+#else
         for (SInt32 n = 0; n < 3; n++)
+#endif
         {
             if (cControlMap[n][aeAction] != 0xFF)
                 iretVal += GetMappedActionPerformed((DEVICE)n, cControlMap[n][aeAction], aeToggleFlags);
@@ -1215,6 +1222,18 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
     if (key == 0xFF)
         return 0;
 #endif
+#ifdef VIBLIVION_SDL
+    if (aeDevice == DEVICE_JOYRAW)
+    {
+        const SInt32 iRaw = GetRawPadIndex();
+        if (iRaw < 0)
+            return 0;
+        UInt8 ucRawKey = (UInt8)key;
+        if (ucRawKey < 0x20)
+            return GetJoystickButton(iRaw, ucRawKey, aeToggleFlags);
+        return GetJoystickHat(iRaw, 0) == ucRawKey;
+    }
+#endif
     switch (aeDevice)
     {
     case DEVICE_KEYBOARD:
@@ -1232,6 +1251,17 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
         return GetJoystickButton(iJoystick, ucKey, aeToggleFlags);
     return GetJoystickHat(iJoystick, 0) == ucKey;
 }
+
+#ifdef VIBLIVION_SDL
+// The raw column drives the first pad SDL has not recognized as a Game Controller; -1 when there is none.
+SInt32 Controls::GetRawPadIndex()
+{
+    for (SInt32 i = 0; i < joystickCount; ++i)
+        if (!port::InputPadIsController(i))
+            return i;
+    return -1;
+}
+#endif
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004032D0 XB1.2.1 ? PC1.2 0x004032E0 PC1.1 0x00403350 PC1.0 0x004032B0 XB1.0 ?.
@@ -1649,6 +1679,12 @@ inline void Controls::LoadControl(USERACTIONS action, UInt32 controlValue)
     cControlMap[0][action] = controlValue >> 16;
     cControlMap[1][action] = controlValue >> 8;
     cControlMap[2][action] = controlValue;
+#ifdef VIBLIVION_SDL
+    // The raw column packs offset by one, so a zero top byte means unbound and stays the
+    // pre-split legacy value; a raw button byte B is written as B+1.
+    const UInt8 ucPackedRaw = (UInt8)(controlValue >> 24);
+    cControlMap[DEVICE_JOYRAW][action] = ucPackedRaw ? ucPackedRaw - 1 : 0xFF;
+#endif
 }
 
 // Keyboard, mouse and joystick bindings of a control packed into one value.
@@ -1656,7 +1692,13 @@ inline void Controls::LoadControl(USERACTIONS action, UInt32 controlValue)
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 inline SInt32 Controls::GetControlValue(USERACTIONS action)
 {
+#ifdef VIBLIVION_SDL
+    const UInt8 ucRaw = GetControl(action, DEVICE_JOYRAW);
+    return (SInt32)(((UInt32)(ucRaw == 0xFF ? 0 : ucRaw + 1) << 24) | ((UInt32)GetControl(action, DEVICE_KEYBOARD) << 16)
+        | ((UInt32)GetControl(action, DEVICE_MOUSE) << 8) | (UInt32)GetControl(action, DEVICE_JOYSTICK));
+#else
     return (GetControl(action, DEVICE_KEYBOARD) << 16) | (GetControl(action, DEVICE_MOUSE) << 8) | GetControl(action, DEVICE_JOYSTICK);
+#endif
 }
 
 #ifndef XENON  // DirectInput; the Xbox reads pads through XInput
@@ -1806,7 +1848,11 @@ void Controls::SaveControls()
 #endif
         for (SInt32 i = 0; i < 0x1D; ++i)
         {
+#ifdef VIBLIVION_SDL
+            sprintf(message, "%08X", (UInt32)GetControlValue((USERACTIONS)i));   // top byte: the raw column
+#else
             sprintf(message, "%08X", GetControlValue((USERACTIONS)i));
+#endif
 #if OBLIVION_VERSION < OBLIVION_1_1_425
             WritePrivateProfileString("Controls", psUserActions[i] ? *psUserActions[i] : 0, message, piniPath);
 #else
