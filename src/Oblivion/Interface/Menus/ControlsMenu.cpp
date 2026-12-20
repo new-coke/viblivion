@@ -1870,9 +1870,10 @@ void ControlsMenu::RefreshBindings()
     bUpdate = 0;
 }
 
-// Column widths (menu user12-14, plus the raw column's user17): the action column keeps its
-// full measured need, the three device columns split what is left equally. Device texts (they
-// change on hotplug) no longer move any column, so the table stays put while pads come and go.
+// Column widths (menu user12-14, plus the raw column's user17): the action column sizes from
+// its entries (median width, or the min-max average when that is larger, so translations adapt),
+// the three device columns split what is left equally. Device texts (they change on hotplug)
+// no longer move any column, so the table stays put while pads come and go.
 // True = something moved: freshly created texts measure 0 for a frame, so the idle window stays
 // open while the layout settles instead of pinning the action column to its floor.
 static bool FitColumns(Tile* apMenuTile, Tile* apList)
@@ -1883,19 +1884,35 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
         return true;
     const float fGap = 42.0f;        // the template's column offsets: 6 + 12 + 24
     const float fMinDevice = 100.0f; // a device column never drops below this
-    float fLabel = 160.0f;
-    bool bRows = false;      // the list has rows: empty (mod layouts) never re-arms the window
-    bool bMeasured = false;  // at least one action text has laid out
+    float afNeed[kBindingRows];
+    SInt32 iCount = 0;               // measured entry widths, in row order
+    bool bRows = false;              // the list has rows: empty (mod layouts) never re-arms the window
     for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = apList->xChildren.GetNext(node);
         bRows = true;
         Tile* pLabel = pRow->GetChildByName("controls_template_label");
         float fNeed = pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f;
-        if (fNeed > 24.0f)
-            bMeasured = true;
-        if (fNeed > fLabel)
-            fLabel = fNeed;
+        if (fNeed > 24.0f && iCount < kBindingRows)
+            afNeed[iCount++] = fNeed;
+    }
+    float fLabel = 160.0f;   // nothing laid out yet: the old floor, clamps below still apply
+    if (iCount)
+    {
+        for (SInt32 i = 1; i < iCount; i++)   // insertion sort: at most kBindingRows entries
+        {
+            float f = afNeed[i];
+            SInt32 j = i;
+            while (j > 0 && afNeed[j - 1] > f)
+            {
+                afNeed[j] = afNeed[j - 1];
+                --j;
+            }
+            afNeed[j] = f;
+        }
+        const float fMedian = (iCount & 1) ? afNeed[iCount / 2] : (afNeed[iCount / 2 - 1] + afNeed[iCount / 2]) / 2.0f;
+        const float fAvg = (afNeed[0] + afNeed[iCount - 1]) / 2.0f;
+        fLabel = fMedian > fAvg ? fMedian : fAvg;
     }
     if (fLabel > fRoom - fGap - 3.0f * fMinDevice)
         fLabel = fRoom - fGap - 3.0f * fMinDevice;
@@ -1915,7 +1932,7 @@ static bool FitColumns(Tile* apMenuTile, Tile* apList)
             bChanged = true;
         }
     }
-    return bChanged || (bRows && !bMeasured);   // rows present but texts not laid out yet: keep the window open
+    return bChanged || (bRows && !iCount);   // rows present but texts not laid out yet: keep the window open
 }
 
 void ControlsMenu::IdleBindings()
