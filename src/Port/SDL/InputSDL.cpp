@@ -614,23 +614,19 @@ namespace port
         int iAxes = SDL_JoystickNumAxes(pStick), iButtons = SDL_JoystickNumButtons(pStick);
         int iHats = SDL_JoystickNumHats(pStick);
         auto ReadAxis = [&](int iAxis) -> SInt32 { return Axis(Unit(SDL_JoystickGetAxis(pStick, iAxis)), fDz); };
-        if (iAxes >= 4)
+        if (iAxes == 4)
         {
-            // Common 4-axis generic/legacy layout (e.g. MegaWorld 07b5:0312): SDL axes 0=X,1=Y,2=RZ,3=Z.
-            // Engine look defaults read lZ (look left/right) and lRz (look up/down), so map right-stick X -> lZ
-            // and right-stick Y -> lRz (alias Rx/Ry like recognized GameControllers). "Swap look axes" handles
-            // the opposite 4-axis convention (X,Y,Z,RZ) by swapping the two right-stick axes.
-            const int iLookX = s_bSwapJoystickLookAxes ? 2 : 3;  // SDL axis used for horizontal look
-            const int iLookY = s_bSwapJoystickLookAxes ? 3 : 2;  // SDL axis used for vertical look
+            // A 4-axis legacy pad is one stick pair: axes 0 and 1 the left stick, axes 2 and 3 the
+            // right stick. Engine look reads lZ for left/right and lRz for up/down; a linear copy
+            // stops at lRx and leaves the vertical half dead, so name the right-stick pair here and
+            // alias lRx/lRy the way the game-controller path above does. The usual order reports X
+            // before Y; pads that report it reversed (e.g. MegaWorld 07b5:0312) turn "swap look
+            // axes" on. Devices with more axes stay on the linear copy, where every axis the user
+            // named in iJoystickLook* still reaches the engine.
             akState.lX = ReadAxis(0);
             akState.lY = ReadAxis(1);
-            akState.lZ = akState.lRx = ReadAxis(iLookX);
-            akState.lRz = akState.lRy = ReadAxis(iLookY);
-            // Preserve any extra axes beyond the common 4 (rare) without overwriting look mapping.
-            if (iAxes > 4)
-                akState.alSlider[0] = ReadAxis(4);
-            if (iAxes > 5)
-                akState.alSlider[1] = ReadAxis(5);
+            akState.lZ = akState.lRx = ReadAxis(s_bSwapJoystickLookAxes ? 3 : 2);
+            akState.lRz = akState.lRy = ReadAxis(s_bSwapJoystickLookAxes ? 2 : 3);
         }
         else
         {
