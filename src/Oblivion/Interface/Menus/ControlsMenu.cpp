@@ -1519,20 +1519,11 @@ static const char kacControlsXML[] = R"XML(
 					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
 					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
 					<clips> &true; </clips>
-					<width> <copy src="parent()" trait="width"/> <sub> 8 </sub> </width>
+					<width> <copy src="parent()" trait="width"/> </width>
 					<height> 64 </height>
 					<depth> 1 </depth>
 					<x> 0 </x>
 					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
-					<image name="controls_template_keys_floating_end">
-						<depth> 2 </depth>
-						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
-						<clips> &true; </clips>
-						<width> <copy src="parent()" trait="width"/> <div> 2 </div> </width>
-						<height> 64 </height>
-						<x> <copy src="parent()" trait="width"/> <add> 4 </add> <sub src="me()" trait="width"/> </x>
-						<y> 0 </y>
-					</image>
 				</image>
 				<text name="controls_template_keys_text">
 					<depth> 3 </depth>
@@ -1567,20 +1558,11 @@ static const char kacControlsXML[] = R"XML(
 					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
 					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
 					<clips> &true; </clips>
-					<width> <copy src="parent()" trait="width"/> <sub> 8 </sub> </width>
+					<width> <copy src="parent()" trait="width"/> </width>
 					<height> 64 </height>
 					<depth> 1 </depth>
 					<x> 0 </x>
 					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
-					<image name="controls_template_pad_floating_end">
-						<depth> 2 </depth>
-						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
-						<clips> &true; </clips>
-						<width> <copy src="parent()" trait="width"/> <div> 2 </div> </width>
-						<height> 64 </height>
-						<x> <copy src="parent()" trait="width"/> <add> 4 </add> <sub src="me()" trait="width"/> </x>
-						<y> 0 </y>
-					</image>
 				</image>
 				<image name="controls_template_pad_icon">
 					<visible> <copy src="parent()" trait="_icon"/> </visible>
@@ -1629,20 +1611,11 @@ static const char kacControlsXML[] = R"XML(
 					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
 					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
 					<clips> &true; </clips>
-					<width> <copy src="parent()" trait="width"/> <sub> 8 </sub> </width>
+					<width> <copy src="parent()" trait="width"/> </width>
 					<height> 64 </height>
 					<depth> 1 </depth>
 					<x> 0 </x>
 					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
-					<image name="controls_template_joy_floating_end">
-						<depth> 2 </depth>
-						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
-						<clips> &true; </clips>
-						<width> <copy src="parent()" trait="width"/> <div> 2 </div> </width>
-						<height> 64 </height>
-						<x> <copy src="parent()" trait="width"/> <add> 4 </add> <sub src="me()" trait="width"/> </x>
-						<y> 0 </y>
-					</image>
 				</image>
 				<text name="controls_template_joy_text">
 					<depth> 3 </depth>
