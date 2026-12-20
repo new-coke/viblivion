@@ -1873,12 +1873,14 @@ void ControlsMenu::RefreshBindings()
 // Column widths (menu user12-14, plus the raw column's user17): the action column keeps its
 // full measured need, the three device columns split what is left equally. Device texts (they
 // change on hotplug) no longer move any column, so the table stays put while pads come and go.
-static void FitColumns(Tile* apMenuTile, Tile* apList)
+// True = something moved: freshly created texts measure 0 for a frame, so the idle window stays
+// open while the layout settles instead of pinning the action column to its floor.
+static bool FitColumns(Tile* apMenuTile, Tile* apList)
 {
     Tile* pTable = apList->GetParent();
     float fRoom = pTable ? pTable->GetFloat(Tile::eWidth) - 32.0f - 12.0f : 0.0f;
     if (fRoom <= 0.0f)
-        return;
+        return true;
     const float fGap = 42.0f;        // the template's column offsets: 6 + 12 + 24
     const float fMinDevice = 100.0f; // a device column never drops below this
     float fLabel = 160.0f;
@@ -1898,12 +1900,17 @@ static void FitColumns(Tile* apMenuTile, Tile* apList)
     if (fDevice < 40.0f)
         fDevice = 40.0f;
     const float afWidth[4] = { fLabel, fDevice, fDevice, fDevice };   // label, keys, controller, raw joystick
+    bool bChanged = false;
     for (SInt32 i = 0; i < 4; i++)
     {
         float fWidth = (float)(SInt32)afWidth[i];
         if (fabsf(apMenuTile->GetFloat(kaiColumnTrait[i]) - fWidth) >= 1.0f)
+        {
             apMenuTile->Set(kaiColumnTrait[i], fWidth);
+            bChanged = true;
+        }
     }
+    return bChanged;
 }
 
 void ControlsMenu::IdleBindings()
@@ -1912,7 +1919,8 @@ void ControlsMenu::IdleBindings()
     if (s_iFitFrames > 0)
     {
         s_iFitFrames--;
-        FitColumns(pMenu, pTiles[eListRect]);
+        if (FitColumns(pMenu, pTiles[eListRect]))
+            s_iFitFrames = 2;   // widths still moving: keep refitting until they settle
     }
 #ifdef VIBLIVION_SDL
     // Keep the detected-controller rows current, but only when the pad changed: a Set of a
