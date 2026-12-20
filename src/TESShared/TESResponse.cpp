@@ -33,6 +33,7 @@
 #include <time.h>
 #include "TESShared/DiskLayout.h"
 #ifdef VIBLIVION
+#include <atomic>
 #include "Port/PortLog.h"
 #endif
 
@@ -97,14 +98,19 @@ TESResponse::TESResponse()
 static inline bool TESTopic_IsFlagBit3(TESForm* apForm) { return ((apForm->GetFormFlags() >> 3) & 1) ? true : false; }
 
 #ifdef VIBLIVION
-// Whether the voice path lookup writes the names it tries to the log; opt in with the environment variable.
+// Whether the voice path lookup writes the names it tries to the log; opt in with the environment variable. The
+// value stays cached, and the cache is atomic: the build has /Zc:threadSafeInit-, so a plain function-local static
+// would race the first time two threads ask. It is read lazily on purpose: the Switch port sets up its environment
+// during start-up, so a value settled before main could miss it.
 static bool VoiceDebugEnabled()
 {
-    static SInt32 siEnabled = -1;
+    static std::atomic<SInt32> asiEnabled{-1};
+    SInt32 siEnabled = asiEnabled.load(std::memory_order_relaxed);
     if (siEnabled < 0)
     {
         const char* pValue = getenv("VIBLIVION_VOICE_DEBUG");
         siEnabled = (pValue && *pValue && strcmp(pValue, "0") != 0) ? 1 : 0;
+        asiEnabled.store(siEnabled, std::memory_order_relaxed);
     }
     return siEnabled != 0;
 }
