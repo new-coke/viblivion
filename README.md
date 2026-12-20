@@ -74,8 +74,9 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
   layout in generic DirectInput button order (A, B, X, Y, LB, RB, LT, RT, Back, Start, L3, R3, with the
   hat on the quick keys; Start stays unbound). Movement rows cannot be rebound - the engine reads the
   stick axes hardwired there; the trade and drop shortcuts do bind raw buttons too. In menus the raw
-  column's bindings act like the console's (Menu Mode closes the menus again), and the right stick
-  moves the menu's 2D cursor
+  column's bindings act like the console's (Menu Mode closes the menus again); the menu's 2D cursor
+  follows the stick (a controller's right one, a raw pad's X/Y pair) and the raw pad's Button 1
+  presses the left mouse button
 - The Controls menu's port-only texts (controller type row, "Controller Type", "Controller Sensitivity",
   "Swap Look Axes", column headers and hints) take language-pack overrides from Data\Menus\strings.xml
   keys (_nocontroller, _gamecontroller, _joystickcontroller, _controllertype, _padsensitivity,

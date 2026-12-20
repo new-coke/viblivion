@@ -407,6 +407,9 @@ void Controls::Poll()
     mouseState[1] = mouseState[0];
     memset(doubleClicked, 0, sizeof(doubleClicked));
     port::InputPollMouse(*(port::MouseState*)&mouseState[0]);
+    SInt32 iRawClick = GetRawPadIndex();
+    if (iRawClick >= 0 && GetJoystickButton(iRawClick, 0, TF_NORMAL))
+        mouseState[0].rgbButtons[0] |= 0x80;   // the raw pad's Button 1 presses the left mouse button
     UpdateDoubleClicks();
     PollPads();
 #else

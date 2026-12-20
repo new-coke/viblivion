@@ -27,10 +27,8 @@ enum { PAD_UP = 1, PAD_DOWN = 2, PAD_RIGHT = 4, PAD_LEFT = 5, PAD_START = 6, PAD
        PAD_A = 10, PAD_B = 11, PAD_X = 12, PAD_Y = 13, PAD_RB = 14, PAD_LB = 15, PAD_LT = 16, PAD_RT = 17,
        PAD_LY = 18, PAD_LX = 21 };
 
-// The menu cursor follows the right stick at the map cursor's speed, between its deadzone and full travel.
+// The menu cursor follows the stick at the map cursor's speed, between its deadzone and full travel.
 extern SettingT<INISettingCollection> fXenonMenuStickMapCursorMaxSpeed;
-extern SettingT<INISettingCollection> iJoystickLookLeftRight;
-extern SettingT<INISettingCollection> iJoystickLookUpDown;
 
 SInt32 GamepadUI::PadButton(UInt8 button)
 {
@@ -97,8 +95,8 @@ static Interface::enumGamepadButtons BackButton(Interface::enumGamepadButtons ae
 void GamepadUI::Dispatch(InterfaceManager* apManager)
 {
     Controls* pcontrols = appMain->GetControls();
-    // The right stick moves the 2D cursor in the menus, as on console. A raw pad never sets
-    // bPadActive, so its stick is polled directly; clicking stays with mouse, keys and A/B.
+    // The stick moves the 2D cursor in the menus, as on console. A raw pad never sets
+    // bPadActive, so its stick is polled directly; its Button 1 clicks like the left mouse.
     if (Interface::GetMenuMode())
     {
         SInt32 iRX = 0, iRY = 0;
@@ -114,10 +112,10 @@ void GamepadUI::Dispatch(InterfaceManager* apManager)
             SInt32 iRaw = pcontrols->GetRawPadIndex();
             if (iRaw >= 0)
             {
-                // The look axes are the right stick on these pads (swap and ini remaps included);
-                // the port fills joystick axes at the DirectInput property range, +/-100.
-                iRX = pcontrols->GetJoystickAxis(iRaw, iJoystickLookLeftRight.uValue.i);
-                iRY = pcontrols->GetJoystickAxis(iRaw, iJoystickLookUpDown.uValue.i);
+                // These pads offer the stick pair that drives the menus as X/Y; the port fills
+                // joystick axes at the DirectInput property range, +/-100.
+                iRX = pcontrols->GetJoystickAxis(iRaw, 1);
+                iRY = pcontrols->GetJoystickAxis(iRaw, 2);
             }
             fFull = 100.0f;
         }
