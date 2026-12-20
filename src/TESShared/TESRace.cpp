@@ -1028,8 +1028,10 @@ void TESRace::Copy(TESForm* apCopy)
         return;
     CopyAllComponents(apCopy);
 #ifdef VIBLIVION
-    if (prace->cFormEditorID)
-        SetFormEditorID(prace->cFormEditorID);
+    // Set unconditionally: the accessor reports an empty string when the source has no id, and setting an empty
+    // string frees the target's buffer, so a target that already carried an id loses it when the source has none.
+    // Testing the member only says whether it holds a buffer, which is not the same question.
+    SetFormEditorID(prace->GetFormEditorID());
 #endif
     pVoiceRace[0] = prace->GetVoiceRace(SEX_MALE);
     pVoiceRace[1] = prace->GetVoiceRace(SEX_FEMALE);
