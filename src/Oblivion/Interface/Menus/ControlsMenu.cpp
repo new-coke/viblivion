@@ -69,6 +69,9 @@ ControlsMenu::ControlsMenu()
     bUpdate = 0;
     pActive = 0;
     bSuppress = 0;
+#ifdef VIBLIVION_SDL
+    pSwapLook = 0;
+#endif
 }
 
 #ifndef XENON
@@ -1846,9 +1849,9 @@ void ControlsMenu::RefreshBindings()
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
     pMenu->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
     pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
-    // Keep option-toggle labels in sync (also covers menu-open before first click). A mod
-    // layout owns its own tile 200 caption and state, same as at the other write sites.
-    if (Tile* pSwapLook = !s_bModLayout ? Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID) : 0)
+    // Keep option-toggle labels in sync (also covers menu-open before first click). Cached at
+    // Create, and 0 for mod layouts, which own their tile 200 caption and state.
+    if (pSwapLook)
     {
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
         // Any pad drives the toggle, raw sticks included: the upstream scheme check only knows
@@ -1955,26 +1958,12 @@ void ControlsMenu::IdleBindings()
             s_iFitFrames = 2;   // widths still moving: keep refitting until they settle
     }
 #ifdef VIBLIVION_SDL
-    // Keep the detected-controller rows current, but only when the pad changed: a Set of a
-    // string value allocates every frame and the toggle lookup walks the whole tile tree.
+    // Keep the detected-controller rows current, but only when the pad changed: RefreshBindings
+    // owns the status row, the headers and both swap buttons, so this is just the probe cache.
     const SInt32 iPadState = ProbePadState();
     if (iPadState != s_iPadState)
     {
         s_iPadState = iPadState;
-        pMenu->Set(Tile::eUser15, GetDetectedControllerType());
-        pMenu->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
-        pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
-        if (pMenu->GetFloat(Tile::eUser0) != 2.0f && pTiles[7])   // page-1 button, not the binding table
-            pTiles[7]->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);   // swap sticks needs a pad
-        if (!s_bModLayout)
-        {
-            // Show the real setting state, clickable like the stick-swap button: any pad enables it.
-            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
-            {
-                SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
-                pSwapLook->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);
-            }
-        }
         bUpdate = 1;   // the binding cells show Button N or glyphs per pad type
     }
 #endif
@@ -2322,10 +2311,11 @@ bool ControlsMenu::Create()
         // Initialise option toggle labels (XML default is the "_onoff" placeholder string).
         if (!s_bModLayout)
         {
-            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
+            pMenu->pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID);   // cached: refreshes skip the tree walk
+            if (pMenu->pSwapLook)
             {
-                pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
-                pSwapLook->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);   // same rule as the stick-swap button
+                pMenu->SetOnOffText(pMenu->pSwapLook, bSwapJoystickLookAxes.uValue.b);
+                pMenu->pSwapLook->Set(Tile::eTarget, ProbePadState() ? 2.0f : 1.0f);   // same rule as the stick-swap button
             }
             if (Tile* pSwapCaption = Tile::SearchForTileByName(pMenu->GetMenuTile(), "controls_swap_look_label"))
                 pSwapCaption->Set(Tile::eString, LocalizedText("_swaplookaxes", "Swap Look Axes:"));

@@ -153,6 +153,9 @@ private:
     Tile* pActive;                   // D8 waiting for a key. Name src: OR PDB
     float fSaveValue[2];            // DC. Name src: OR PDB
     bool bSuppress;                    // E4. Name src: OR PDB
+#ifdef VIBLIVION_SDL
+    Tile* pSwapLook;                // Built-in page-1 look-swap button (id 200); 0 in mod layouts.
+#endif
 #endif
 };
 
