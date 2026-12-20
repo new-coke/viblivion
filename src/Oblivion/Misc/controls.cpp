@@ -1743,6 +1743,7 @@ extern SettingT<INISettingCollection> fJoystickLookLRMult;
 extern SettingT<INISettingCollection> fJoystickMoveFBMult;
 extern SettingT<INISettingCollection> fJoystickMoveLRMult;
 extern SettingT<INISettingCollection> fJoystickLookSensitivity;
+extern SettingT<INISettingCollection> bSwapJoystickLookAxes;
 
 // An Xbox-layout pad with nothing bound (the shipped INI binds no joystick buttons) gets the 360 layout.
 #ifdef __SWITCH__
@@ -1752,16 +1753,10 @@ SettingT<INISettingCollection> iSwitchPadLayout("iSwitchPadLayout:Controls", 0);
 
 void Controls::BindUnboundXboxJoystick()
 {
-    if (!(controlFlags & 1) || !port::InputPadIsController(0))
+    if (!(controlFlags & 1))
         return;
-#ifdef __SWITCH__
-    if (iSwitchPadLayout.uValue.i < 3)   // 3: Skyrim's Switch layout (1: B jump, X menus; 2: X ready, Y jump)
-    {
-        iSwitchPadLayout.uValue.i = 3;
-        SetXboxJoystickDefaults();
-    }
-#endif
     // Shipped look multipliers turn a full stick into under one mouse count, which truncates to no turning.
+    // Raw joysticks get the same floor: they never reach the controller-only defaults below.
     if (fJoystickLookLRMult.uValue.f < 0.05f)
         fJoystickLookLRMult.uValue.f = 0.25f;
     if (fJoystickLookUDMult.uValue.f < 0.05f)
@@ -1771,6 +1766,15 @@ void Controls::BindUnboundXboxJoystick()
         fJoystickMoveFBMult.uValue.f = 0.97f;
     if (fJoystickMoveLRMult.uValue.f >= 0.98f)
         fJoystickMoveLRMult.uValue.f = 0.97f;
+    if (!port::InputPadIsController(0))
+        return;
+#ifdef __SWITCH__
+    if (iSwitchPadLayout.uValue.i < 3)   // 3: Skyrim's Switch layout (1: B jump, X menus; 2: X ready, Y jump)
+    {
+        iSwitchPadLayout.uValue.i = 3;
+        SetXboxJoystickDefaults();
+    }
+#endif
     for (SInt32 i = 0; i < 0x1D; ++i)
     {
         if (cControlMap[2][i] != 0xFF)
@@ -1798,6 +1802,7 @@ void Controls::SaveControls()
         pCollection->WriteSetting(Controls::fControlVersion);
 #ifdef VIBLIVION_SDL
         pCollection->WriteSetting(fJoystickLookSensitivity);   // the Controls menu's stick look slider
+        pCollection->WriteSetting(bSwapJoystickLookAxes);      // and the menu's raw-joystick look-axis swap
 #endif
         for (SInt32 i = 0; i < 0x1D; ++i)
         {
