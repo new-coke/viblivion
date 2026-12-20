@@ -796,7 +796,8 @@ void Controls::ResetControlMap(SInt32 scheme)
             SetRawJoystickDefaults();   // reset-all cleared the raw row: fill it with the fresh layout
         // The controller row only ever gets the Xbox layout, and only from a Game Controller:
         // retail's raw list would double-map a plain joystick that binds in its own column now.
-        if (port::InputPadIsController(0))
+        // Any pad may sit at index 0, so test for a controller across all of them.
+        if (GetControllerPadIndex() >= 0)
             SetXboxJoystickDefaults();
         return;
 #else
@@ -1862,7 +1863,7 @@ void Controls::BindUnboundXboxJoystick()
     if (fJoystickMoveLRMult.uValue.f >= 0.98f)
         fJoystickMoveLRMult.uValue.f = 0.97f;
     SetRawJoystickDefaults();   // a raw pad with nothing bound gets its own column filled
-    if (!port::InputPadIsController(0))
+    if (GetControllerPadIndex() < 0)   // the controller may sit behind a raw pad at index 0
         return;
 #ifdef __SWITCH__
     if (iSwitchPadLayout.uValue.i < 3)   // 3: Skyrim's Switch layout (1: B jump, X menus; 2: X ready, Y jump)
