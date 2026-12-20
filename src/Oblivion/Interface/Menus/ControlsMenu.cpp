@@ -44,7 +44,8 @@ static const int kBindingRows = USERACTIONS_TOTAL_CONTROLS;
 static bool IsBindingCell(SInt32 id)
 {
     return (id >= ControlsMenu::CELL_KEYS && id < ControlsMenu::CELL_KEYS + kBindingRows) ||
-           (id >= ControlsMenu::CELL_PAD && id < ControlsMenu::CELL_PAD + kBindingRows);
+           (id >= ControlsMenu::CELL_PAD && id < ControlsMenu::CELL_PAD + kBindingRows) ||
+           (id >= ControlsMenu::CELL_JOY && id < ControlsMenu::CELL_JOY + kBindingRows);
 }
 
 // A UI mod's loose controls_menu.xml is up: the retail per-device pages run on it instead of the built-in table.
@@ -239,7 +240,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
         this->pMenu->Set(Tile::eUser0, 2.0f);
 #ifdef VIBLIVION_SDL
         if (Controls::PadUI() && !s_bModLayout)
-            FocusCell(GetCell((SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7), false));
+            FocusCell(GetCell((SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7), 0));
 #endif
         break;
     case 8:
@@ -358,14 +359,14 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
     }
     if (!bCell)   // nothing in the table focused: its top row showing
     {
-        FocusCell(GetCell(iTop, false));
+        FocusCell(GetCell(iTop, 0));
         return true;
     }
-    bool bPad = iID >= CELL_PAD;
+    SInt32 iCol = iID >= CELL_JOY ? 2 : (iID >= CELL_PAD ? 1 : 0);   // the column of the focused cell
     SInt32 iRow = (SInt32)pFocus->GetParent()->GetFloat(Tile::eUser0);
     Tile* pNext;
     if (!iStep)
-        pNext = GetCell(iRow, aeButton == Interface::eButtonDPadRight);
+        pNext = GetCell(iRow, aeButton == Interface::eButtonDPadRight ? iCol + 1 : iCol - 1);
     else
     {
         SInt32 iRows = (SInt32)pTiles[eListRect]->GetFloat(Tile::eChildCount);
@@ -374,7 +375,7 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
             iTo = 0;
         if (iTo > iRows - 1)
             iTo = iRows - 1;
-        pNext = GetCell(iTo, bPad);
+        pNext = GetCell(iTo, iCol);
     }
     if (pNext && pNext != pFocus && pNext->GetFloat(Tile::eTarget) == 2.0f)
     {
@@ -998,6 +999,8 @@ static const char kacControlsXML[] = R"XML(
 	<user12> 300 </user12>
 	<user13> 240 </user13>
 	<user14> 140 </user14>
+	<user16> </user16>
+	<user17> 120 </user17>
 	<red> 117 </red>
 	<green> 59 </green>
 	<blue> 33 </blue>
@@ -1317,6 +1320,21 @@ static const char kacControlsXML[] = R"XML(
 			</x>
 			<y> <copy> 74 </copy> <sub src="me()" trait="height"/> </y>
 		</text>
+		<text name="controls_joy_header">
+			<visible> <copy src="parent()" trait="_page2"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user16"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<wrapwidth> <copy src="ControlsMenu" trait="user17"/> <sub> 8 </sub> </wrapwidth>
+			<x>
+				<copy src="ControlsMenu" trait="user17"/> <sub src="me()" trait="width"/> <div> 2 </div> <max> 0 </max>
+				<add> 52 </add> <add src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/> <add src="ControlsMenu" trait="user14"/>
+			</x>
+			<y> <copy> 74 </copy> <sub src="me()" trait="height"/> </y>
+		</text>
 		<rect name="controls_main_rect">
 			<id> 97 </id>
 			<target> &true; </target>
@@ -1587,6 +1605,50 @@ static const char kacControlsXML[] = R"XML(
 					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				</text>
 			</rect>
+			<rect name="controls_template_joy">
+				<target> &true; </target>
+				<locus> &true; </locus>
+				<clips> &true; </clips>
+				<depth> 1 </depth>
+				<x> <copy src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/> <add src="ControlsMenu" trait="user14"/> <add> 24 </add> </x>
+				<y> 0 </y>
+				<width> <copy src="ControlsMenu" trait="user17"/> </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+				<red> <copy src="parent()" trait="red"/> </red>
+				<green> <copy src="parent()" trait="green"/> </green>
+				<blue> <copy src="parent()" trait="blue"/> </blue>
+				<_text> <copy src="parent()" trait="user2"/> </_text>
+				<image name="controls_template_joy_floating">
+					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
+					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
+					<clips> &true; </clips>
+					<width> <copy src="parent()" trait="width"/> <sub> 32 </sub> </width>
+					<height> 64 </height>
+					<depth> 1 </depth>
+					<x> 0 </x>
+					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
+					<image name="controls_template_joy_floating_end">
+						<depth> 2 </depth>
+						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
+						<clips> &true; </clips>
+						<width> 104 </width>
+						<height> 64 </height>
+						<x> <copy src="parent()" trait="width"/> <add> 8 </add> <sub src="me()" trait="width"/> </x>
+						<y> 0 </y>
+					</image>
+				</image>
+				<text name="controls_template_joy_text">
+					<depth> 3 </depth>
+					<alpha> 255 </alpha>
+					<clips> &true; </clips>
+					<string> <copy src="parent()" trait="_text"/> </string>
+					<red> <copy src="parent()" trait="red"/> </red>
+					<green> <copy src="parent()" trait="green"/> </green>
+					<blue> <copy src="parent()" trait="blue"/> </blue>
+					<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+				</text>
+			</rect>
 		</rect>
 	</template>
 </menu>
@@ -1627,31 +1689,31 @@ static const char* LocalizedText(const char* apKey, const char* apFallback)
 // Idle frames left to fit the columns: text widths settle a frame or two after the strings change.
 static SInt32 s_iFitFrames;
 static const SInt32 kaiStickDir[4] = { 0, 4, 6, 2 };   // forward, back, left, right as psJoystick's directions
-static const SInt32 kaiColumnTrait[3] = { Tile::eUser12, Tile::eUser13, Tile::eUser14 };
+static const SInt32 kaiColumnTrait[4] = { Tile::eUser12, Tile::eUser13, Tile::eUser14, Tile::eUser17 };   // label, keys, controller, raw
 
 #ifdef VIBLIVION_SDL
-// What pad to expect at all: 0 none, 1 SDL GameController, 2 raw joystick; -1 not probed yet.
+// What pads are attached: bit 1 SDL GameController, bit 2 raw joystick (0 none, 3 both); -1 not probed yet.
 // The menu refreshes its pad rows only when this changes, never every frame.
 static SInt32 s_iPadState = -1;
 
 static SInt32 ProbePadState()
 {
     Controls* pControls = appMain->GetControls();
-    if (!pControls || pControls->GetJoystickCount() <= 0)
+    if (!pControls)
         return 0;
-    return port::InputPadIsController(0) ? 1 : 2;
+    return (pControls->bPadConnected ? 1 : 0) | (pControls->GetRawPadIndex() >= 0 ? 2 : 0);
 }
 
 // Controller-type label shown on the Controls page (below "Switch sticks").
-// Uses existing pad-detection semantics: recognized SDL GameController vs raw joystick vs none.
+// A recognized SDL_GameController wins the row when both pads are attached.
 static const char* GetDetectedControllerType()
 {
     Controls* pControls = appMain->GetControls();
-    const bool bPadPresent = pControls && pControls->GetJoystickCount() > 0;
-    if (!bPadPresent)
-        return LocalizedText("_nocontroller", "No Controller");
-    return port::InputPadIsController(0) ? LocalizedText("_gamecontroller", "Game Controller")
-        : LocalizedText("_joystickcontroller", "Joystick Controller");
+    if (pControls && pControls->bPadConnected)
+        return LocalizedText("_gamecontroller", "Game Controller");
+    if (pControls && pControls->GetRawPadIndex() >= 0)
+        return LocalizedText("_joystickcontroller", "Joystick Controller");
+    return LocalizedText("_nocontroller", "No Controller");
 }
 #endif
 
@@ -1667,11 +1729,9 @@ void ControlsMenu::RefreshBindings()
     const BindingPad pad(pControls);
     bool bLeftMoves = iJoystickMoveLeftRight.uValue.i == 1;
     // Only a real raw legacy joystick (present but not SDL GameController) uses Button N text.
-    // Default/no controller and recognized Game Controllers keep the existing Xbox glyph icons.
+    // Default/no-controller and recognized Game Controllers keep the existing Xbox glyph icons.
 #ifdef VIBLIVION_SDL
-    const bool bGameController = port::InputPadIsController(0);
-    const bool bPadPresent = pControls && pControls->GetJoystickCount() > 0;
-    const bool bRawJoystick = bPadPresent && !bGameController;
+    const SInt32 iRawPad = pControls ? pControls->GetRawPadIndex() : -1;   // the raw joystick column's pad
 #else
     const bool bRawJoystick = false;    // DirectInput pads have no raw/gamecontroller split
 #endif
@@ -1701,6 +1761,24 @@ void ControlsMenu::RefreshBindings()
         UInt8 ucPad = GetBinding(eAction, DEVICE_JOYSTICK);
         const char* pIcon = 0;
         BSStringT<char> strPad;
+#ifdef VIBLIVION_SDL
+        // Controller column: the Xbox layout read on its own; the raw pad binds its separate column below.
+        if (ucPad == 0xFF && eAction <= UACTN_SLDRIGHT)
+        {
+            pIcon = kapPadIcon[bLeftMoves ? 8 : 9];
+            strPad.Set(psJoystick[kaiStickDir[eAction]] ? psJoystick[kaiStickDir[eAction]]->uValue.str : "", 0);
+        }
+        else if (ucPad == 0xFF)
+            strPad.Set("--", 0);
+        else if (ucPad < 12)   // Xbox layout numbering; glyph art follows the pad
+            pIcon = kapPadIcon[ucPad];
+        else if (ucPad < pad.ButtonCount())
+            strPad.SPrintF("%s %d", sButton.String(), ucPad + 1);   // pre-split INI: raw number in the legacy row
+        else if (ucPad >= HAT_UP && ucPad < HAT_UP + 8 && psJoystick[ucPad - HAT_UP])
+            strPad.Set(psJoystick[ucPad - HAT_UP]->uValue.str, 0);
+        else
+            strPad.Set("--", 0);
+#else
         if (ucPad == 0xFF && eAction <= UACTN_SLDRIGHT)
         {
             // Show move-stick glyph for default/no-controller and Game Controller; raw joystick shows direction text.
@@ -1718,10 +1796,31 @@ void ControlsMenu::RefreshBindings()
             strPad.Set(psJoystick[ucPad - HAT_UP]->uValue.str, 0);
         else
             strPad.Set("--", 0);
+#endif
         pRow->Set(Tile::eUser4, strPad.m_data ? strPad.m_data : "");
         pRow->Set(Tile::eUser5, pIcon ? pIcon : "");
         pRow->Set(Tile::eUser6, pIcon ? 2.0f : 1.0f);
         pRow->Set(Tile::eUser9, 255.0f);
+#ifdef VIBLIVION_SDL
+        // Joystick column: raw bindings, text only (legacy pads have no glyph art); unbound stays "--".
+        Tile* pJoy = pRow->GetChildByName("controls_template_joy");
+        if (pJoy)
+        {
+            UInt8 ucJoy = GetBinding(eAction, DEVICE_JOYRAW);
+            char acJoy[16];
+            const char* pJoyText = "--";
+            if (ucJoy >= HAT_UP && ucJoy < HAT_UP + 8 && psJoystick[ucJoy - HAT_UP])
+                pJoyText = psJoystick[ucJoy - HAT_UP]->uValue.str;
+            else if (ucJoy != 0xFF && ucJoy < 0x20)
+            {
+                sprintf(acJoy, "%s %d", sButton.String(), ucJoy + 1);
+                pJoyText = acJoy;
+            }
+            pRow->Set(Tile::eUser2, pJoyText);
+            // Shortcut rows have no raw binding layer (the menu shortcuts stop at the controller column).
+            pJoy->Set(Tile::eTarget, eAction < USERACTIONS_TOTAL_CONTROLS && iRawPad >= 0 ? 2.0f : 1.0f);
+        }
+#endif
 
         Tile* pKeys = pRow->GetChildByName("controls_template_keys");
         Tile* pPad = pRow->GetChildByName("controls_template_pad");
@@ -1736,8 +1835,8 @@ void ControlsMenu::RefreshBindings()
     s_iFitFrames = 3;
 #ifdef VIBLIVION_SDL
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
-    pMenu->Set(Tile::eUser7, bGameController ? LocalizedText("_padheader", kpPadHeader)
-        : (pControls && pControls->GetJoystickCount() > 0 ? LocalizedText("_joystickheader", kpJoyHeader) : LocalizedText("_padheader", kpPadHeader)));
+    pMenu->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
+    pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
     // Keep option-toggle labels in sync (also covers menu-open before first click).
     if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
@@ -1764,33 +1863,40 @@ void ControlsMenu::RefreshBindings()
     bUpdate = 0;
 }
 
-// Column widths (menu user12-14) from the widest texts.
+// Column widths (menu user12-14, plus the raw column's user17) from the widest texts.
 static void FitColumns(Tile* apMenuTile, Tile* apList)
 {
     Tile* pTable = apList->GetParent();
     float fRoom = pTable ? pTable->GetFloat(Tile::eWidth) - 32.0f - 12.0f : 0.0f;
     if (fRoom <= 0.0f)
         return;
-    float afNeed[3] = { 160.0f, 160.0f, 120.0f };
+    const SInt32 kColumns = 4;   // label, keys, controller, raw joystick
+    float afNeed[kColumns] = { 160.0f, 160.0f, 120.0f, 120.0f };
     for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = apList->xChildren.GetNext(node);
         Tile* pLabel = pRow->GetChildByName("controls_template_label");
         Tile* pKeys = pRow->GetChildByName("controls_template_keys");
         Tile* pPad = pRow->GetChildByName("controls_template_pad");
+        Tile* pJoy = pRow->GetChildByName("controls_template_joy");
         Tile* pKeysText = pKeys ? pKeys->GetChildByName("controls_template_keys_text") : 0;
         Tile* pPadText = pPad ? pPad->GetChildByName("controls_template_pad_text") : 0;
-        float afWidth[3] = { pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f,
+        Tile* pJoyText = pJoy ? pJoy->GetChildByName("controls_template_joy_text") : 0;
+        float afWidth[kColumns] = { pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f,
                              pKeysText ? pKeysText->GetFloat(Tile::eWidth) + 40.0f : 0.0f,
-                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 132.0f : 0.0f };   // glyph centred, label beside it
-        for (SInt32 i = 0; i < 3; i++)
+                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 132.0f : 0.0f,   // glyph centred, label beside it
+                             pJoyText ? pJoyText->GetFloat(Tile::eWidth) + 40.0f : 0.0f };
+        for (SInt32 i = 0; i < kColumns; i++)
         {
             if (afWidth[i] > afNeed[i])
                 afNeed[i] = afWidth[i];
         }
     }
-    float fScale = fRoom / (afNeed[0] + afNeed[1] + afNeed[2]);
-    for (SInt32 i = 0; i < 3; i++)
+    float fSum = 0.0f;
+    for (SInt32 i = 0; i < kColumns; i++)
+        fSum += afNeed[i];
+    float fScale = fRoom / fSum;
+    for (SInt32 i = 0; i < kColumns; i++)
     {
         float fWidth = (float)(SInt32)(afNeed[i] * fScale);
         if (fabsf(apMenuTile->GetFloat(kaiColumnTrait[i]) - fWidth) >= 1.0f)
@@ -1814,7 +1920,8 @@ void ControlsMenu::IdleBindings()
     {
         s_iPadState = iPadState;
         pMenu->Set(Tile::eUser15, GetDetectedControllerType());
-        pMenu->Set(Tile::eUser7, iPadState == 2 ? LocalizedText("_joystickheader", kpJoyHeader) : LocalizedText("_padheader", kpPadHeader));
+        pMenu->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
+        pMenu->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
         if (pMenu->GetFloat(Tile::eUser0) != 2.0f && pTiles[7])   // page-1 button, not the binding table
             pTiles[7]->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);   // swap sticks needs a pad
         if (!s_bModLayout)
@@ -1843,10 +1950,59 @@ void ControlsMenu::IdleBindings()
     }
     pActive->Set(Tile::eMouseOver, 1.0f);
     SInt32 iID = (SInt32)pActive->GetFloat(Tile::eID);
+    if (iID >= CELL_JOY)
+    {
+        // The raw column binds its own pad only; its Start is a bindable button, so Esc cancels.
+        SInt32 eAction = iID - CELL_JOY;
+        if (pControls->GetKeyboardButton(0x01, 1))
+        {
+            bUpdate = 1;
+            InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
+            return;
+        }
+        if (GetTickCount() < g_uiNextJoystickBindTime)
+            return;
+        SInt32 iRaw = pControls->GetRawPadIndex();
+        if (iRaw >= 0)
+        {
+            for (SInt32 nButton = 0; nButton < pControls->GetButtonCount(iRaw); nButton++)
+            {
+                if (pControls->GetJoystickButton(iRaw, nButton, TF_PRESSED))
+                {
+                    bUpdate = SetBinding(eAction, DEVICE_JOYRAW, (UInt8)nButton);
+                    InterfaceManager::PlayMenuSound(bUpdate ? MENU_SOUND_MESSAGE : MENU_SOUND_CANCEL);
+                    return;
+                }
+            }
+            if (eAction >= USERACTIONS_TOTAL_CONTROLS)
+                return; // the D-pad navigates the item list
+            for (SInt32 nHat = 0; nHat < pControls->GetHatCount(iRaw); nHat++)
+            {
+                HAT_POSITION eHat = pControls->GetJoystickHat(iRaw, nHat);
+                if (eHat != HAT_NONE)
+                {
+                    bUpdate = SetBinding(eAction, DEVICE_JOYRAW, (UInt8)eHat);
+                    InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+                    return;
+                }
+            }
+        }
+        return;
+    }
     if (iID >= CELL_PAD)
     {
         SInt32 eAction = iID - CELL_PAD;
         const BindingPad pad(pControls);
+        if (!pad.controller)
+        {
+            // A raw stick binds in its own column now; the controller column waits for a Game Controller.
+            if (pControls->GetKeyboardButton(0x01, 1))
+            {
+                bUpdate = 1;
+                InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
+            }
+            return;
+        }
         if (pControls->GetKeyboardButton(0x01, 1) || (pad.controller && pad.Pressed(kiPadStart)))
         {
             bUpdate = 1;   // Escape or Start: no change
@@ -1916,10 +2072,13 @@ void ControlsMenu::BeginBinding(Tile* apCell)
         Tile* pChild = pTiles[eListRect]->xChildren.GetNext(node);
         Tile* pKeys = pChild->GetChildByName("controls_template_keys");
         Tile* pPad = pChild->GetChildByName("controls_template_pad");
+        Tile* pJoy = pChild->GetChildByName("controls_template_joy");
         if (pKeys && pKeys != apCell)
             pKeys->Set(Tile::eTarget, 1.0f);
         if (pPad && pPad != apCell)
             pPad->Set(Tile::eTarget, 1.0f);
+        if (pJoy && pJoy != apCell)
+            pJoy->Set(Tile::eTarget, 1.0f);
         if (pChild != pRow)
         {
             pChild->Set(Tile::eRed, 128.0f);
@@ -1935,7 +2094,12 @@ void ControlsMenu::BeginBinding(Tile* apCell)
     pMenu->Set(Tile::eUser4, 1.0f);
     char acDevice[96];
     const char* pCancel;
-    if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
+    if (apCell->GetFloat(Tile::eID) >= CELL_JOY)
+    {
+        strncpy(acDevice, LocalizedText("_joydevicename", "joystick"), sizeof(acDevice) - 1);
+        pCancel = LocalizedText("_joycancelhint", "Esc: cancel");   // a raw pad's Start is bindable
+    }
+    else if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
     {
         strncpy(acDevice, LocalizedText("_paddevicename", kpPadDevice), sizeof(acDevice) - 1);
         pCancel = LocalizedText("_padcancelhint", kpPadCancel);
@@ -1968,7 +2132,9 @@ void ControlsMenu::ClearBinding(Tile* apCell)
     if (!apCell || apCell->GetFloat(Tile::eTarget) != 2.0f)
         return;
     SInt32 iID = (SInt32)apCell->GetFloat(Tile::eID);
-    if (iID >= CELL_PAD)
+    if (iID >= CELL_JOY)
+        SetBinding(iID - CELL_JOY, DEVICE_JOYRAW, 0xFF);
+    else if (iID >= CELL_PAD)
         SetBinding(iID - CELL_PAD, DEVICE_JOYSTICK, 0xFF);
     else
     {
@@ -1979,17 +2145,27 @@ void ControlsMenu::ClearBinding(Tile* apCell)
     bUpdate = 1;
 }
 
-Tile* ControlsMenu::GetCell(SInt32 aiRow, bool abPad)
+Tile* ControlsMenu::GetCell(SInt32 aiRow, SInt32 aiCol)
 {
+    if (aiCol < 0)
+        aiCol = 0;
+    if (aiCol > 2)
+        aiCol = 2;
     for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
         if ((SInt32)pRow->GetFloat(Tile::eUser0) != aiRow)
             continue;
-        Tile* pKeys = abPad ? 0 : pRow->GetChildByName("controls_template_keys");
-        if (pKeys && pKeys->GetFloat(Tile::eTarget) == 2.0f)
-            return pKeys;
-        return pRow->GetChildByName("controls_template_pad");
+        Tile* apCells[3] = { pRow->GetChildByName("controls_template_keys"), pRow->GetChildByName("controls_template_pad"),
+            pRow->GetChildByName("controls_template_joy") };
+        // The requested column if clickable, else the closest clickable one (hotkey rows skip the keys cell).
+        for (SInt32 i = aiCol; i >= 0; i--)
+            if (apCells[i] && apCells[i]->GetFloat(Tile::eTarget) == 2.0f)
+                return apCells[i];
+        for (SInt32 i = aiCol + 1; i < 3; i++)
+            if (apCells[i] && apCells[i]->GetFloat(Tile::eTarget) == 2.0f)
+                return apCells[i];
+        return apCells[aiCol] ? apCells[aiCol] : apCells[0];
     }
     return 0;
 }
@@ -2139,16 +2315,20 @@ bool ControlsMenu::Create()
             pRow->Set(Tile::eHeight, pTile->GetFloat(Tile::eUser1));
             Tile* pKeys = pRow->GetChildByName("controls_template_keys");
             Tile* pPad = pRow->GetChildByName("controls_template_pad");
+            Tile* pJoy = pRow->GetChildByName("controls_template_joy");
             if (pKeys)
                 pKeys->Set(Tile::eID, (float)(i + CELL_KEYS));
             if (pPad)
                 pPad->Set(Tile::eID, (float)(i + CELL_PAD));
+            if (pJoy)
+                pJoy->Set(Tile::eID, (float)(i + CELL_JOY));
         }
         char acKeys[96];
         _snprintf(acKeys, sizeof(acKeys) - 1, "%s & %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE]);
         acKeys[sizeof(acKeys) - 1] = 0;
         pTile->Set(Tile::eUser6, acKeys);
         pTile->Set(Tile::eUser7, LocalizedText("_padheader", kpPadHeader));
+        pTile->Set(Tile::eUser16, LocalizedText("_joystickheader", kpJoyHeader));
         pTile->Set(Tile::eUser9, LocalizedText("_clearcolumn", kpClear));
         pTile->Set(Tile::eUser10, LocalizedText("_deletehint", kpDeleteHint));
         pTile->Set(Tile::eUser11, LocalizedText("_padsensitivity", kpPadSensitivity));
