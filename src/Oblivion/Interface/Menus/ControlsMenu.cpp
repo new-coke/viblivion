@@ -52,6 +52,8 @@ static bool s_bModLayout;
 static const SInt32 kiPadStart = 7;
 // The built-in first page's stick look slider and its marker (horiz_floating_scroll's user6).
 enum { PAD_SLIDER_ID = 99, PAD_SLIDER_MARKER_ID = 100 };
+// The built-in page-1 "Swap Look Axes" button (id outside the 1..13 binding slot range).
+enum { SWAP_LOOK_ID = 200 };
 extern SettingT<INISettingCollection> fJoystickLookSensitivity;
 #endif
 extern SettingT<GameSettingCollection> sNoDevice;
@@ -152,8 +154,8 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     if (pActive)
         return;
 #ifdef VIBLIVION_SDL
-    // Raw-joystick look-axis swap toggle (id outside 1..13 slot range to avoid AttachTileByID collision).
-    if (aiID == 200 && !s_bModLayout)
+    // Raw-joystick look-axis swap toggle (SWAP_LOOK_ID, outside 1..13 slot range to avoid AttachTileByID collision).
+    if (aiID == SWAP_LOOK_ID && !s_bModLayout)
     {
         InterfaceManager::PlayMenuSound(MENU_SOUND_NEXT_PREVIOUS);
         bSwapJoystickLookAxes.uValue.b = !bSwapJoystickLookAxes.uValue.b;
@@ -253,9 +255,10 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #ifdef VIBLIVION_SDL
         if (!s_bModLayout)
         {
-            // On = swapped from defaults (move uses look axes, look uses move axes). Our text
-            // would overwrite a mod layout's own caption for this button.
-            const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
+            // On = swapped: the swap only exchanges the two settings, so any move-left/right
+            // binding other than the default means swapped. Our text would overwrite a mod
+            // layout's own caption for this button.
+            const bool bSwapped = iJoystickMoveLeftRight.uValue.i != 1;
             SetOnOffText(apTarget, bSwapped);
         }
 #endif
@@ -311,7 +314,8 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
         {
             Tile* pFocus = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
             SInt32 iID = pFocus && pFocus->GetMenu() == this ? (SInt32)pFocus->GetFloat(Tile::eID) : 0;
-            if (iID == 7 || iID == 8 || iID == 200)
+            // Only a tile the mouse pointer can click (same eTarget rule as InterfaceManager's dispatch).
+            if ((iID == 7 || iID == 8 || iID == SWAP_LOOK_ID) && pFocus->GetFloat(Tile::eTarget) == 2.0f)
             {
                 DoClick(iID, pFocus);
                 return true;
@@ -1610,6 +1614,18 @@ static const SInt32 kaiStickDir[4] = { 0, 4, 6, 2 };   // forward, back, left, r
 static const SInt32 kaiColumnTrait[3] = { Tile::eUser12, Tile::eUser13, Tile::eUser14 };
 
 #ifdef VIBLIVION_SDL
+// What pad to expect at all: 0 none, 1 SDL GameController, 2 raw joystick; -1 not probed yet.
+// The menu refreshes its pad rows only when this changes, never every frame.
+static SInt32 s_iPadState = -1;
+
+static SInt32 ProbePadState()
+{
+    Controls* pControls = appMain->GetControls();
+    if (!pControls || pControls->GetJoystickCount() <= 0)
+        return 0;
+    return port::InputPadIsController(0) ? 1 : 2;
+}
+
 // Controller-type label shown on the Controls page (below "Switch sticks").
 // Uses existing pad-detection semantics: recognized SDL GameController vs raw joystick vs none.
 static const char* GetDetectedControllerType()
@@ -1705,7 +1721,7 @@ void ControlsMenu::RefreshBindings()
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
     pMenu->Set(Tile::eUser7, bGameController ? kpPadHeader : (pControls && pControls->GetJoystickCount() > 0 ? kpJoyHeader : kpPadHeader));
     // Keep option-toggle labels in sync (also covers menu-open before first click).
-    if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
+    if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
 #endif
     if (bLeftMoves)
@@ -1773,14 +1789,26 @@ void ControlsMenu::IdleBindings()
         FitColumns(pMenu, pTiles[eListRect]);
     }
 #ifdef VIBLIVION_SDL
-    // Keep the detected-controller status row current (also updates after pad hotplug/reopen).
+    // Keep the detected-controller rows current, but only when the pad changed: a Set of a
+    // string value allocates every frame and the toggle lookup walks the whole tile tree.
+    const SInt32 iPadState = ProbePadState();
+    if (iPadState != s_iPadState)
     {
-        const bool bGameController = port::InputPadIsController(0);
+        s_iPadState = iPadState;
         pMenu->Set(Tile::eUser15, GetDetectedControllerType());
-        pMenu->Set(Tile::eUser7, bGameController ? kpPadHeader : (pControls && pControls->GetJoystickCount() > 0 ? kpJoyHeader : kpPadHeader));
-        // Keep toggle label in sync on menu open (XML placeholder is "On/Off" until set).
-        if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
-            SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+        pMenu->Set(Tile::eUser7, iPadState == 2 ? kpJoyHeader : kpPadHeader);
+        if (pMenu->GetFloat(Tile::eUser0) != 2.0f && pTiles[7])   // page-1 button, not the binding table
+            pTiles[7]->Set(Tile::eTarget, iPadState ? 2.0f : 1.0f);   // swap sticks needs a pad
+        if (!s_bModLayout)
+        {
+            // The look-axis swap lives in the raw-joystick poll path: dead row on other pads.
+            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
+            {
+                SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+                pSwapLook->Set(Tile::eTarget, iPadState == 2 ? 2.0f : 1.0f);
+            }
+        }
+        bUpdate = 1;   // the binding cells show Button N or glyphs per pad type
     }
 #endif
     if (bUpdate)
@@ -2058,16 +2086,20 @@ bool ControlsMenu::Create()
         // Initialise option toggle labels (XML default is the "_onoff" placeholder string).
         if (!s_bModLayout)
         {
-            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
+            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), SWAP_LOOK_ID))
+            {
                 pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+                pSwapLook->Set(Tile::eTarget, ProbePadState() == 2 ? 2.0f : 1.0f);
+            }
             if (pMenu->pTiles[7])
             {
-                // On = stick functions swapped from defaults (move <-> look axes). Our text
-                // would overwrite a mod layout's own caption for this button.
-                const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
+                // On = swapped: any move-left/right binding other than the default came from
+                // the swap. Our text would overwrite a mod layout's own caption for this button.
+                const bool bSwapped = iJoystickMoveLeftRight.uValue.i != 1;
                 pMenu->SetOnOffText(pMenu->pTiles[7], bSwapped);
             }
         }
+        s_iPadState = -1;   // the first IdleBindings re-probes and refreshes the pad rows
 #endif
         if (!IsSchemeAvailable(appMain->GetControls(), DEVICE_JOYSTICK))
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
