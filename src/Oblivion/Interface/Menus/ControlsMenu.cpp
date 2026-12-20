@@ -1368,6 +1368,13 @@ static const char kacControlsXML[] = R"XML(
 				<width> 4 </width>
 				<height> <copy src="parent()" trait="height"/> </height>
 			</image>
+			<image name="controls_border_joy">
+				<filename> Menus\Shared\shared_border_vertical_2.dds </filename>
+				<x> <copy src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/> <add src="ControlsMenu" trait="user14"/> <add> 20 </add> </x>
+				<y> 0 </y>
+				<width> 4 </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+			</image>
 			<image name="controls_border_bottom">
 				<filename> Menus\Shared\shared_border_horizontal_1.dds </filename>
 				<x> -24 </x>
@@ -1863,42 +1870,37 @@ void ControlsMenu::RefreshBindings()
     bUpdate = 0;
 }
 
-// Column widths (menu user12-14, plus the raw column's user17) from the widest texts.
+// Column widths (menu user12-14, plus the raw column's user17): the action column keeps its
+// full measured need, the three device columns split what is left equally. Device texts (they
+// change on hotplug) no longer move any column, so the table stays put while pads come and go.
 static void FitColumns(Tile* apMenuTile, Tile* apList)
 {
     Tile* pTable = apList->GetParent();
     float fRoom = pTable ? pTable->GetFloat(Tile::eWidth) - 32.0f - 12.0f : 0.0f;
     if (fRoom <= 0.0f)
         return;
-    const SInt32 kColumns = 4;   // label, keys, controller, raw joystick
-    float afNeed[kColumns] = { 160.0f, 160.0f, 120.0f, 120.0f };
+    const float fGap = 42.0f;        // the template's column offsets: 6 + 12 + 24
+    const float fMinDevice = 100.0f; // a device column never drops below this
+    float fLabel = 160.0f;
     for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = apList->xChildren.GetNext(node);
         Tile* pLabel = pRow->GetChildByName("controls_template_label");
-        Tile* pKeys = pRow->GetChildByName("controls_template_keys");
-        Tile* pPad = pRow->GetChildByName("controls_template_pad");
-        Tile* pJoy = pRow->GetChildByName("controls_template_joy");
-        Tile* pKeysText = pKeys ? pKeys->GetChildByName("controls_template_keys_text") : 0;
-        Tile* pPadText = pPad ? pPad->GetChildByName("controls_template_pad_text") : 0;
-        Tile* pJoyText = pJoy ? pJoy->GetChildByName("controls_template_joy_text") : 0;
-        float afWidth[kColumns] = { pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f,
-                             pKeysText ? pKeysText->GetFloat(Tile::eWidth) + 40.0f : 0.0f,
-                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 132.0f : 0.0f,   // glyph centred, label beside it
-                             pJoyText ? pJoyText->GetFloat(Tile::eWidth) + 40.0f : 0.0f };
-        for (SInt32 i = 0; i < kColumns; i++)
-        {
-            if (afWidth[i] > afNeed[i])
-                afNeed[i] = afWidth[i];
-        }
+        float fNeed = pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f;
+        if (fNeed > fLabel)
+            fLabel = fNeed;
     }
-    float fSum = 0.0f;
-    for (SInt32 i = 0; i < kColumns; i++)
-        fSum += afNeed[i];
-    float fScale = fRoom / fSum;
-    for (SInt32 i = 0; i < kColumns; i++)
+    if (fLabel > fRoom - fGap - 3.0f * fMinDevice)
+        fLabel = fRoom - fGap - 3.0f * fMinDevice;
+    if (fLabel < 120.0f)
+        fLabel = 120.0f;
+    float fDevice = (fRoom - fGap - fLabel) / 3.0f;
+    if (fDevice < 40.0f)
+        fDevice = 40.0f;
+    const float afWidth[4] = { fLabel, fDevice, fDevice, fDevice };   // label, keys, controller, raw joystick
+    for (SInt32 i = 0; i < 4; i++)
     {
-        float fWidth = (float)(SInt32)(afNeed[i] * fScale);
+        float fWidth = (float)(SInt32)afWidth[i];
         if (fabsf(apMenuTile->GetFloat(kaiColumnTrait[i]) - fWidth) >= 1.0f)
             apMenuTile->Set(kaiColumnTrait[i], fWidth);
     }
