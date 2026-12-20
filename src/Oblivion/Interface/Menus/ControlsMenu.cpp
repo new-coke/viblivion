@@ -134,7 +134,9 @@ extern SettingT<INISettingCollection> iJoystickLookLeftRight;
 extern SettingT<INISettingCollection> fMouseSensitivity;
 // GLOBAL PC1.2.1 0x00B14F38 XB1.2.1 ? PC1.2 0x00B14F38 PC1.1 0x00AFDF9C PC1.0 0x00AE4844 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> bInvertYValues;
-extern SettingT<INISettingCollection> bSwapJoystickLookAxes;
+#ifdef VIBLIVION_SDL
+extern SettingT<INISettingCollection> bSwapJoystickLookAxes;   // defined in PlayerCharacter.cpp under the same guard
+#endif
 // GLOBAL PC1.2.1 0x00B38EF0 XB1.2.1 ? PC1.2 0x00B38EF0 PC1.1 0x00AF8844 PC1.0 0x00ADF8B0 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sConfirmReset1;
 // GLOBAL PC1.2.1 0x00B38EF8 XB1.2.1 ? PC1.2 0x00B38EF8 PC1.1 0x00AF85CC PC1.0 0x00ADF240 XB1.0 ?. Name src: OR PDB
@@ -248,9 +250,15 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
         iJoystickLookLeftRight.uValue.i ^= iJoystickMoveLeftRight.uValue.i;
         iJoystickMoveLeftRight.uValue.i ^= iJoystickLookLeftRight.uValue.i;
         this->bUpdate = 1;
-        // On = swapped from defaults (move uses look axes, look uses move axes).
-        const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
-        SetOnOffText(apTarget, bSwapped);
+#ifdef VIBLIVION_SDL
+        if (!s_bModLayout)
+        {
+            // On = swapped from defaults (move uses look axes, look uses move axes). Our text
+            // would overwrite a mod layout's own caption for this button.
+            const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
+            SetOnOffText(apTarget, bSwapped);
+        }
+#endif
         break;
     }
     case 7:
@@ -1601,6 +1609,7 @@ static SInt32 s_iFitFrames;
 static const SInt32 kaiStickDir[4] = { 0, 4, 6, 2 };   // forward, back, left, right as psJoystick's directions
 static const SInt32 kaiColumnTrait[3] = { Tile::eUser12, Tile::eUser13, Tile::eUser14 };
 
+#ifdef VIBLIVION_SDL
 // Controller-type label shown on the Controls page (below "Switch sticks").
 // Uses existing pad-detection semantics: recognized SDL GameController vs raw joystick vs none.
 static const char* GetDetectedControllerType()
@@ -1609,8 +1618,9 @@ static const char* GetDetectedControllerType()
     const bool bPadPresent = pControls && pControls->GetJoystickCount() > 0;
     if (!bPadPresent)
         return "No Controller";
-    return port::InputPadIsController(0) ? "Game Controller" : "JoyStick Controller";
+    return port::InputPadIsController(0) ? "Game Controller" : "Joystick Controller";
 }
+#endif
 
 // The hotkeys keep their keys (Controls::SetControl refuses 1-8 and F1-F4): their keyboard cells only show them.
 static bool IsHotkeyAction(SInt32 aiAction)
@@ -1625,9 +1635,13 @@ void ControlsMenu::RefreshBindings()
     bool bLeftMoves = iJoystickMoveLeftRight.uValue.i == 1;
     // Only a real raw legacy joystick (present but not SDL GameController) uses Button N text.
     // Default/no controller and recognized Game Controllers keep the existing Xbox glyph icons.
+#ifdef VIBLIVION_SDL
     const bool bGameController = port::InputPadIsController(0);
     const bool bPadPresent = pControls && pControls->GetJoystickCount() > 0;
     const bool bRawJoystick = bPadPresent && !bGameController;
+#else
+    const bool bRawJoystick = false;    // DirectInput pads have no raw/gamecontroller split
+#endif
     for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
@@ -1687,11 +1701,13 @@ void ControlsMenu::RefreshBindings()
         pRow->Set(Tile::eBlue, kfTextBlue);
     }
     s_iFitFrames = 3;
+#ifdef VIBLIVION_SDL
     pMenu->Set(Tile::eUser15, GetDetectedControllerType());   // status row below "Switch sticks"
     pMenu->Set(Tile::eUser7, bGameController ? kpPadHeader : (pControls && pControls->GetJoystickCount() > 0 ? kpJoyHeader : kpPadHeader));
     // Keep option-toggle labels in sync (also covers menu-open before first click).
     if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
         SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+#endif
     if (bLeftMoves)
     {
         pMenu->Set(Tile::eUser2, sMove.String());
@@ -1756,6 +1772,7 @@ void ControlsMenu::IdleBindings()
         s_iFitFrames--;
         FitColumns(pMenu, pTiles[eListRect]);
     }
+#ifdef VIBLIVION_SDL
     // Keep the detected-controller status row current (also updates after pad hotplug/reopen).
     {
         const bool bGameController = port::InputPadIsController(0);
@@ -1765,6 +1782,7 @@ void ControlsMenu::IdleBindings()
         if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
             SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
     }
+#endif
     if (bUpdate)
         RefreshBindings();
     if (pControls->GetMouseButton(0, 2))
@@ -2036,15 +2054,21 @@ bool ControlsMenu::Create()
 #endif
         pMenu->pTiles[4]->Set(Tile::eUser5, 0.0f);
         pMenu->SetOnOffText(pMenu->pTiles[6], bInvertYValues.uValue.b);
+#ifdef VIBLIVION_SDL
         // Initialise option toggle labels (XML default is the "_onoff" placeholder string).
-        if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
-            pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
-        if (pMenu->pTiles[7])
+        if (!s_bModLayout)
         {
-            // On = stick functions swapped from defaults (move <-> look axes).
-            const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
-            pMenu->SetOnOffText(pMenu->pTiles[7], bSwapped);
+            if (Tile* pSwapLook = Tile::SearchForTileByID(pMenu->GetMenuTile(), 200))
+                pMenu->SetOnOffText(pSwapLook, bSwapJoystickLookAxes.uValue.b);
+            if (pMenu->pTiles[7])
+            {
+                // On = stick functions swapped from defaults (move <-> look axes). Our text
+                // would overwrite a mod layout's own caption for this button.
+                const bool bSwapped = (iJoystickMoveFrontBack.uValue.i == 6 && iJoystickMoveLeftRight.uValue.i == 3);
+                pMenu->SetOnOffText(pMenu->pTiles[7], bSwapped);
+            }
         }
+#endif
         if (!IsSchemeAvailable(appMain->GetControls(), DEVICE_JOYSTICK))
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
         SInt32 iRow = 0;
