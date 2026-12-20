@@ -1804,11 +1804,26 @@ void TESWorldSpace::RemoveFromPersistentRefData(TESObjectREFR* apRef)
     if (apRef && !apRef->GetTemporary())
     {
         TESWorldSpace::PersistentDataCritSection.Enter("na");
+#ifdef VIBLIVION
+        // A reference whose base form belongs to a mod that is no longer loaded reads as mobile here, even when it
+        // was filed as fixed while that base form still existed. It is deleted once the missing master is reported
+        // (TESDataHandler::CleanUpBadForms), and this is the last chance to take it out of the map: a leftover
+        // entry gives the next cell that asks for its grid a freed pointer. Searching the map costs nothing when it
+        // does not hold the reference, which is the case for a reference that was only ever mobile.
+        bool bFixed = TESWorldSpace::IsFixedRef(apRef);
+        bool bSearchFixedMap = bFixed || !apRef->GetObjectReference();
+        if (!bFixed)
+#else
         if (!TESWorldSpace::IsFixedRef(apRef))
+#endif
         {
             MobilePersistentRefList.Remove(apRef);
         }
+#ifdef VIBLIVION
+        if (bSearchFixedMap)
+#else
         else
+#endif
         {
             UInt32 key = TESWorldSpace::GetKeyForWorldCoord(apRef->GetLocationOnReference());
             BSSimpleList<TESObjectREFR*>* preflist = 0;
