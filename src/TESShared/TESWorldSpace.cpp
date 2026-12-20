@@ -1806,10 +1806,14 @@ void TESWorldSpace::RemoveFromPersistentRefData(TESObjectREFR* apRef)
         TESWorldSpace::PersistentDataCritSection.Enter("na");
 #ifdef VIBLIVION
         // A reference whose base form belongs to a mod that is no longer loaded reads as mobile here, even when it
-        // was filed as fixed while that base form still existed. It is deleted once the missing master is reported
-        // (TESDataHandler::CleanUpBadForms), and this is the last chance to take it out of the map: a leftover
-        // entry gives the next cell that asks for its grid a freed pointer. Searching the map costs nothing when it
-        // does not hold the reference, which is the case for a reference that was only ever mobile.
+        // was filed as fixed while that base form still existed, so the fixed map is searched too. The removal
+        // that needs the search happens while the reference is still alive, as its previous cell hands it over:
+        // a save load takes it out of the save parent it no longer shares, and an add takes it out of the cell it
+        // came from before re-parenting it. The worldspace owns its map in both cases, and an entry left behind
+        // hands the next cell that reads that grid a deleted pointer. Data teardown is the case this call does
+        // not cover: that path skips it, and ClearPersistentRefData drops the whole map with the worldspace.
+        // Searching costs nothing when the map does not hold the reference, which is the case for a reference that
+        // was only ever mobile.
         bool bFixed = TESWorldSpace::IsFixedRef(apRef);
         bool bSearchFixedMap = bFixed || !apRef->GetObjectReference();
         if (!bFixed)
@@ -1890,10 +1894,12 @@ bool TESWorldSpace::IsFixedRef(TESObjectREFR* apRef)
     {
 #ifdef VIBLIVION
         // The base form of a reference comes from the mod that declares it. When that mod is missing, or is not
-        // one of the files that were loaded, there is no form to read a type from: treat it as mobile, which is
-        // what adding it without a base form does, instead of faulting here. TESObjectREFR::Load named the
-        // reference when it lost the base form, and by the time a removal comes through here the reference is on
-        // its way out, so repeating that would only bury the report.
+        // one of the files that were loaded, there is no form to read a type from: answer that it is not a fixed
+        // reference, instead of faulting here. TESObjectCELL::AddReference refuses a reference with no base form,
+        // so this only reports the state for one never filed, and the fixed-map search in
+        // TESWorldSpace::RemoveFromPersistentRefData is what takes out a reference filed before the form was lost.
+        // TESObjectREFR::Load named the reference when it lost the base form, and by the time a removal comes
+        // through here the reference is on its way out, so repeating that would only bury the report.
         if (!apRef->GetObjectReference())
             return false;
 #endif
