@@ -1817,8 +1817,8 @@ void ControlsMenu::RefreshBindings()
                 pJoyText = acJoy;
             }
             pRow->Set(Tile::eUser2, pJoyText);
-            // Shortcut rows have no raw binding layer (the menu shortcuts stop at the controller column).
-            pJoy->Set(Tile::eTarget, eAction < USERACTIONS_TOTAL_CONTROLS && iRawPad >= 0 ? 2.0f : 1.0f);
+            // Movement rows (0-3) read stick axes hardwired; shortcut rows bind the raw pad too.
+            pJoy->Set(Tile::eTarget, eAction <= UACTN_SLDRIGHT || iRawPad < 0 ? 1.0f : 2.0f);
         }
 #endif
 

@@ -69,7 +69,11 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
   that reports the two axes the other way round; the Controls menu's "Swap Look Axes" option writes it
 - Controls menu: every row shows Keyboard & Mouse, Game Controller and Joystick columns; a raw joystick
   binds to its own column and saves as the leading byte (offset by one) of the same [Controls] INI value,
-  so files written before the split keep working unchanged
+  so files written before the split keep working unchanged. The columns never cross: a Game Controller
+  drives only the controller row, a raw pad only the joystick row. A fresh raw pad starts with the Xbox
+  layout in generic DirectInput button order (A, B, X, Y, LB, RB, LT, RT, Back, Start, L3, R3, with the
+  hat on the quick keys; Start stays unbound). Movement rows cannot be rebound - the engine reads the
+  stick axes hardwired there; the trade and drop shortcuts do bind raw buttons too
 - The Controls menu's port-only texts (controller type row, "Controller Type", "Controller Sensitivity",
   "Swap Look Axes", column headers and hints) take language-pack overrides from Data\Menus\strings.xml
   keys (_nocontroller, _gamecontroller, _joystickcontroller, _controllertype, _padsensitivity,

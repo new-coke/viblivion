@@ -542,24 +542,39 @@ namespace MenuShortcuts
 {
     // DirectInput scan codes and SDL joystick button indices, as in the Controls menu.
     enum { Ctrl = 0x1D, Shift = 0x2A, Alt = 0x38, LB = 4, RB = 5, LS = 8, RS = 9, Unbound = 0xFF };
+#ifdef VIBLIVION_SDL
+    enum { kShortcutDevices = DEVICE_JOYRAW + 1 };   // the raw joystick column carries shortcut binds too
+#else
+    enum { kShortcutDevices = DEVICE_COUNT };
+#endif
     struct Shortcut
     {
         const char* iniKey;
         const char* label;
-        const UInt8 defaults[DEVICE_COUNT];
-        UInt8 buttons[DEVICE_COUNT];
+        const UInt8 defaults[kShortcutDevices];
+        UInt8 buttons[kShortcutDevices];
     };
+#ifdef VIBLIVION_SDL
+    // The raw slot starts unbound: a plain joystick shortcuts only what the user binds.
+    static Shortcut actions[Count] = {
+        { "MenuTransferOne", "Trade / Move One", { Ctrl, Unbound, LB, Unbound }, { Ctrl, Unbound, LB, Unbound } },
+        { "MenuTransferAll", "Trade / Move All", { Shift, Unbound, RB, Unbound }, { Shift, Unbound, RB, Unbound } },
+        { "MenuDropOne", "Drop One", { Ctrl, Unbound, LS, Unbound }, { Ctrl, Unbound, LS, Unbound } },
+        { "MenuDropAll", "Drop All", { Alt, Unbound, RB, Unbound }, { Alt, Unbound, RB, Unbound } }
+    };
+#else
     static Shortcut actions[Count] = {
         { "MenuTransferOne", "Trade / Move One", { Ctrl, Unbound, LB }, { Ctrl, Unbound, LB } },
         { "MenuTransferAll", "Trade / Move All", { Shift, Unbound, RB }, { Shift, Unbound, RB } },
         { "MenuDropOne", "Drop One", { Ctrl, Unbound, LS }, { Ctrl, Unbound, LS } },
         { "MenuDropAll", "Drop All", { Alt, Unbound, RB }, { Alt, Unbound, RB } }
     };
+#endif
 
     static void Reset(SInt32 scheme)
     {
         for (int i = 0; i < Count; ++i)
-            for (int d = 0; d < DEVICE_COUNT; ++d)
+            for (int d = 0; d < kShortcutDevices; ++d)
                 if (scheme == DEVICE_COUNT || scheme == d)
                     actions[i].buttons[d] = actions[i].defaults[d];
     }
@@ -567,7 +582,7 @@ namespace MenuShortcuts
     const char* Label(Action action) { return (unsigned)action < Count ? actions[action].label : ""; }
     UInt8 Get(Action action, DEVICE device)
     {
-        if ((unsigned)action >= Count || (unsigned)device >= DEVICE_COUNT)
+        if ((unsigned)action >= Count || (unsigned)device >= kShortcutDevices)
             return Unbound;
         return actions[action].buttons[device];
     }
@@ -611,7 +626,7 @@ namespace MenuShortcuts
     // The menu consumes these inputs before a modified click can arrive.
     static bool Conflicts(Controls* controls, Action action, DEVICE device, UInt8 button)
     {
-        if (device == DEVICE_JOYSTICK || button == Unbound)
+        if ((unsigned)device >= DEVICE_JOYSTICK || button == Unbound)
             return false;
         return button == ControlButton(controls, UACTN_MENUMODE, device) ||
             (action < DropOne && button == ControlButton(controls, UACTN_ACTIVATE, device)) ||
@@ -629,7 +644,7 @@ namespace MenuShortcuts
 
     bool Set(Controls* controls, Action action, DEVICE device, UInt8 button)
     {
-        if (!controls || (unsigned)action >= Count || (unsigned)device >= DEVICE_COUNT)
+        if (!controls || (unsigned)action >= Count || (unsigned)device >= kShortcutDevices)
             return false;
         const bool drop = action == DropOne || action == DropAll;
         if (button != Unbound)
@@ -649,6 +664,10 @@ namespace MenuShortcuts
             // The triggers switch views. Inventory also uses LB to grab the focused item.
             if (device == DEVICE_JOYSTICK && button != LS && button != RS && button != RB && (drop || button != LB))
                 return false;
+#ifdef VIBLIVION_SDL
+            if (device == DEVICE_JOYRAW && button >= 0x20)   // hats stay navigation; shortcuts poll buttons
+                return false;
+#endif
 
             // Swap conflicts only within the same pair of menu actions.
             UInt8& other = actions[action ^ 1].buttons[device];
@@ -672,12 +691,17 @@ namespace MenuShortcuts
     {
         const UInt8* buttons = actions[action].buttons;
 #ifdef VIBLIVION_SDL
+        const UInt8 ucRaw = buttons[DEVICE_JOYRAW];
+        const SInt32 iRaw = ucRaw != Unbound && ucRaw < 0x20 ? controls->GetRawPadIndex() : -1;
+        const bool bRaw = iRaw >= 0 && controls->GetJoystickButton(iRaw, ucRaw, TF_NORMAL) != 0;
         if (controls->IsPadInUse())
         {
             // Menu input is polled even with bUse Joystick=0.
             const UInt8 button = buttons[DEVICE_JOYSTICK];
-            return button != Unbound && (controls->GetPadButtonState(GamepadUI::PadButton(button)) & 1);
+            return (button != Unbound && (controls->GetPadButtonState(GamepadUI::PadButton(button)) & 1)) || bRaw;
         }
+        if (bRaw)
+            return true;
 #endif
         return KeyHeld(controls, buttons[DEVICE_KEYBOARD]) ||
             (buttons[DEVICE_MOUSE] != Unbound && controls->GetMouseButton(buttons[DEVICE_MOUSE], TF_NORMAL));
@@ -770,12 +794,12 @@ void Controls::ResetControlMap(SInt32 scheme)
 #ifdef VIBLIVION_SDL
         if (scheme == 3)
             SetRawJoystickDefaults();   // reset-all cleared the raw row: fill it with the fresh layout
+        // The controller row only ever gets the Xbox layout, and only from a Game Controller:
+        // retail's raw list would double-map a plain joystick that binds in its own column now.
         if (port::InputPadIsController(0))
-        {
             SetXboxJoystickDefaults();
-            return;
-        }
-#endif
+        return;
+#else
         cControlMap[2][9] = 0;
         cControlMap[2][13] = 1;
         cControlMap[2][8] = 2;
@@ -787,9 +811,7 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[2][6] = 8;
         cControlMap[2][4] = 9;
         cControlMap[2][16] = 10;
-#ifndef VIBLIVION_SDL
         cControlMap[2][29] = 11;   // retail writes one byte past the 0x1D actions; the SDL map has the raw row there
-#endif
         cControlMap[2][18] = 32;
         cControlMap[2][19] = 33;
         cControlMap[2][20] = 34;
@@ -798,6 +820,7 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[2][23] = 37;
         cControlMap[2][24] = 38;
         cControlMap[2][25] = 39;
+#endif
     }
 }
 
@@ -1247,8 +1270,12 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
     case DEVICE_NONE:
         return 0;
     }
+#ifdef VIBLIVION_SDL
+    const SInt32 iJoystick = aeDevice == DEVICE_JOYSTICK ? GetControllerPadIndex() : aeDevice - 2;
+#else
     SInt32 iJoystick = aeDevice - 2;
-    if (iJoystick >= joystickCount)
+#endif
+    if (iJoystick < 0 || iJoystick >= joystickCount)
         return 0;
     UInt8 ucKey = (UInt8)key;
     if (ucKey < 0x20)
@@ -1262,6 +1289,16 @@ SInt32 Controls::GetRawPadIndex()
 {
     for (SInt32 i = 0; i < joystickCount; ++i)
         if (!port::InputPadIsController(i))
+            return i;
+    return -1;
+}
+
+// The controller-column rows read the first recognized game controller only: a raw stick binds in
+// its own column, so the two rows never fire for the same pad.
+SInt32 Controls::GetControllerPadIndex()
+{
+    for (SInt32 i = 0; i < joystickCount; ++i)
+        if (port::InputPadIsController(i))
             return i;
     return -1;
 }
@@ -1741,9 +1778,21 @@ void Controls::LoadControls()
                 if (!GetPrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, 0, message, sizeof(message), piniPath))
                     continue;
                 UInt32 value = strtoul(message, &pstop, 16);
+#ifdef VIBLIVION_SDL
+                // Same layout as the action rows: the raw button rides the top byte, offset by one;
+                // files written before the split carry 00 there and leave the raw slot unbound.
+                if (pstop != message && !*pstop)
+                {
+                    for (int d = 0; d < DEVICE_COUNT; ++d)
+                        MenuShortcuts::Set(this, (MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
+                    if (value > 0xFFFFFF)
+                        MenuShortcuts::Set(this, (MenuShortcuts::Action)i, DEVICE_JOYRAW, (UInt8)((UInt8)(value >> 24) - 1));
+                }
+#else
                 if (pstop != message && !*pstop && value <= 0xFFFFFF)
                     for (int d = 0; d < DEVICE_COUNT; ++d)
                         MenuShortcuts::Set(this, (MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
+#endif
             }
 #endif
         }
@@ -1843,13 +1892,15 @@ void Controls::SetRawJoystickDefaults()
         if (cControlMap[DEVICE_JOYRAW][i] != 0xFF)
             return;
     }
-    enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
+    // Generic DirectInput order (what an unnamed pad reports): A, B, X, Y, LB, RB, LT, RT, Back,
+    // Start, L3, R3. The recognised-controller table below uses SDL's Xbox numbering instead.
+    enum { A, B, X, Y, LB, RB, LT, RT, BACK, START, LS, RS };
     struct { SInt32 eAction; UInt8 ucButton; } kaMap[] =
     {
         { UACTN_ACTIVATE, A }, { UACTN_MENUMODE, B }, { UACTN_RDYITEM, X }, { UACTN_JUMP, Y },
-        { UACTN_GRAB, LB }, { UACTN_CAST, RB }, { UACTN_RESTMENU, BACK }, { UACTN_CROUCH, LS },
-        { UACTN_TOGGLEPOV, RS }, { UACTN_BLOCK, LT }, { UACTN_USE, RT },
-    };
+        { UACTN_GRAB, LB }, { UACTN_CAST, RB }, { UACTN_BLOCK, LT }, { UACTN_USE, RT },
+        { UACTN_RESTMENU, BACK }, { UACTN_CROUCH, LS }, { UACTN_TOGGLEPOV, RS },
+    };   // Start stays unbound: it opens the exit menu hardwired
     const SInt32 iButtons = GetButtonCount(iRaw);
     for (UInt32 i = 0; i < sizeof(kaMap) / sizeof(kaMap[0]); ++i)
     {
@@ -1901,7 +1952,12 @@ void Controls::SaveControls()
         for (int i = 0; i < MenuShortcuts::Count; ++i)
         {
             const UInt8* buttons = MenuShortcuts::actions[i].buttons;
+#ifdef VIBLIVION_SDL
+            const UInt8 ucRaw = buttons[DEVICE_JOYRAW];
+            sprintf(message, "%08X", ((UInt32)(ucRaw == 0xFF ? 0 : ucRaw + 1) << 24) | (buttons[0] << 16) | (buttons[1] << 8) | buttons[2]);
+#else
             sprintf(message, "%08X", (buttons[0] << 16) | (buttons[1] << 8) | buttons[2]);
+#endif
             WritePrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, message, piniPath);
         }
 #endif

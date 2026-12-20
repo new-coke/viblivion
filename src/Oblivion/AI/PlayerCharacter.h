@@ -256,6 +256,8 @@ public:
 #ifdef VIBLIVION_SDL
     // The first pad SDL reports as a plain joystick (the raw column binds it); -1 when there is none.
     SInt32 GetRawPadIndex();
+    // The first pad SDL reports as a recognized controller (the controller column binds it); -1 when none.
+    SInt32 GetControllerPadIndex();
 #endif
     // Joystick button state.
     SInt32 GetJoystickButton(SInt32 joystickNumber, SInt32 buttonNumber, SInt32 toggleFlags);
