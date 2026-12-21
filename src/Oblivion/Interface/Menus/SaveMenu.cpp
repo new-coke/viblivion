@@ -823,7 +823,11 @@ void SaveMenu::UpdatePictureText(SInt32 iNumb)
     }
     BSFile* pFile = plist->m_item;
     NiTexture* ptexture = pSaveLoadGame->GetSaveGameData(pFile, 0, pPlayername, pLocationname, pLevel, pDay, pFileDate, 0, &iscreenShotHeight, false);
+#ifdef VIBLIVION
+    snprintf(TempString, sizeof(TempString), "%s\n%s\n%s\n%s\n%s", pPlayername, pLocationname, pLevel, pDay, pFileDate);
+#else
     sprintf(TempString, "%s\n%s\n%s\n%s\n%s", pPlayername, pLocationname, pLevel, pDay, pFileDate);
+#endif
     pSaveText->Set(Tile::eString, TempString);
     this->pSavePicture->Set(Tile::eUser0, (float)iscreenShotHeight);
     if (pimagetile)
@@ -1121,7 +1125,12 @@ void SaveNewGame()
     {
         Interface::ShowText(GetLastError() ? sSaveFailed.uValue.str : sSaveSuccessful.uValue.str, 0, 1, -1.0f);
 #else
+#ifdef VIBLIVION
+    if (!pSaveLoadGame->SaveGame(0, 0, false))
+        return;
+#else
     pSaveLoadGame->SaveGame(0, 0, false);
+#endif
     if (Tile::GetMenuByClass(Interface::eSaveMenu))
     {
         Interface::ShowText(sSaveSuccessful.uValue.str, 0, 1, -1.0f);
@@ -1216,8 +1225,19 @@ void SaveMenu::ConfirmSaveOver()
                 if (pMessage)
                     delete pMessage;
 #else
+#ifdef VIBLIVION
+                const float visibility = pMenu->pSavePicture->GetFloat(Tile::eVisible);
+                pMenu->pSavePicture->Set(Tile::eVisible, 1.0f);
+                if (!pSaveLoadGame->SaveGame(pNode->m_item, 0, false))
+                {
+                    pMenu->pSavePicture->Set(Tile::eVisible, visibility);
+                    pMenu->bBusy = false;
+                    return;
+                }
+#else
                 pMenu->pSavePicture->Set(Tile::eVisible, 1.0f);
                 pSaveLoadGame->SaveGame(pNode->m_item, 0, false);
+#endif
 #endif
                 break;
             }

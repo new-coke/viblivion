@@ -57,12 +57,18 @@ namespace OBSEHooks
     void ResolveStringArg(char* apString, UInt32 auiLen, ScriptLocals* apLocals);
 
     // TESSaveLoadGame: the .obse co-save next to each .ess.
+#ifdef VIBLIVION
+    bool StageSaveGame(const char* apPath, const char* pendingPath);
+#else
     void SaveGame(const char* apPath);
+#endif
     void PreLoadGame(const char* apPath);
     void LoadGame(const char* apPath);
     void PostLoadGame(bool abLoaded);
     void DeleteGame(const char* apPath);
+#ifndef VIBLIVION
     void RenameGame(const char* apOldPath, const char* apNewPath);
+#endif
     // MainMenu::ConfirmNewGame.
     void NewGame();
 

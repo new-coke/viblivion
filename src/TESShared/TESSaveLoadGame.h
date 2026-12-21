@@ -1517,7 +1517,11 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045C9C0 XB1.2.1 0x8217EA30 PC1.2 0x0045C9D0 PC1.1 0x004549B0 PC1.0 0x00454A90 XB1.0 ?.
+#ifdef VIBLIVION
+    bool LoadPluginList(BSFile* apFile, UInt8& savedCount, UInt8* indices);
+#else
     bool LoadPluginList(BSFile* apFile);
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00462080 XB1.2.1 0x8218B8C8 PC1.2 0x004620C0 PC1.1 0x0045BDF0 PC1.0 0x0045BD90 XB1.0 ?.
@@ -1589,7 +1593,11 @@ private:
 public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00464440 XB1.2.1 0x82176F18 PC1.2 0x00464470 PC1.1 0x0045E040 PC1.0 0x0045DFE0 XB1.0 ?.
+#ifdef VIBLIVION
+    void RevertCurrentChanges(bool abLoadingSaveGame, const NiTLargeArray<UInt32>* outgoingIDs = nullptr);
+#else
     void RevertCurrentChanges(bool abLoadingSaveGame);
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00459870 XB1.2.1 0x821884A8 PC1.2 0x00459860 PC1.1 0x00455A20 PC1.0 0x00455B00 XB1.0 ?.
     void PerformDeferredDeletions();

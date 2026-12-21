@@ -55,9 +55,16 @@ NiFile::NiFile(const char* pcName, OpenMode eMode, UInt32 uiBufferSize) throw()
 // FUNCTION PC1.2.1 0x00747DE0 XB1.2.1 0x8263E150 PC1.2 0x008C4BD0 PC1.1 0x0070A080 PC1.0 0x0070A260 XB1.0 ?.
 NiFile::~NiFile()
 {
+#ifdef VIBLIVION
+    if (m_pFile)
+    {
+        if (m_bGood)
+            Flush();
+#else
     if (m_bGood && m_pFile)
     {
         Flush();
+#endif
         fclose(m_pFile);
     }
 
@@ -87,8 +94,12 @@ void NiFile::Seek(SInt32 iOffset, SInt32 iWhence)
             iOffset += m_uiPos - m_uiBufferReadSize;
         }
 
+#ifdef VIBLIVION
+        m_bGood = Flush() && fseek(m_pFile, iOffset, iWhence) == 0;
+#else
         Flush();
         m_bGood = fseek(m_pFile, iOffset, iWhence) == 0;
+#endif
     }
 }
 

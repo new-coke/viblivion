@@ -103,11 +103,19 @@ SCRIPT_FUNCTION* OBSEHooks::GetFunctionByName(const char* apName)
 
 // TESSaveLoadGame (OBSE's Hooks_SaveLoad)
 
+#ifdef VIBLIVION
+bool OBSEHooks::StageSaveGame(const char* apPath, const char* pendingPath)
+{
+	_MESSAGE("DoSaveGameHook: %s", apPath);
+	return Serialization::StageSaveGame(apPath, pendingPath);
+}
+#else
 void OBSEHooks::SaveGame(const char* apPath)
 {
 	_MESSAGE("DoSaveGameHook: %s", apPath);
 	Serialization::HandleSaveGame(apPath);
 }
+#endif
 
 void OBSEHooks::PreLoadGame(const char* apPath)
 {
@@ -135,12 +143,14 @@ void OBSEHooks::DeleteGame(const char* apPath)
 {
 	_MESSAGE("DeleteGameHook: %s", apPath);
 	Serialization::HandleDeleteGame(apPath);
+#ifndef VIBLIVION
 }
 
 void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
 {
 	_MESSAGE("RenameGameHook: %s -> %s", apOldPath, apNewPath);
 	Serialization::HandleRenameGame(apOldPath, apNewPath);
+#endif
 }
 
 void OBSEHooks::NewGame()

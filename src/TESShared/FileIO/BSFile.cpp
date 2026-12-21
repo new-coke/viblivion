@@ -185,23 +185,40 @@ void BSFile::SetDevice(_XCONTENT_DATA Device)
 // FUNCTION PC1.2.1 0x00430670 XB1.2.1 0x82146DB8 PC1.2 0x004303D0 PC1.1 0x0042EC60 PC1.0 0x0042ED30 XB1.0 ?.
 BSFile::~BSFile()
 {
+#ifdef VIBLIVION
+    Close();
+#else
     if (m_bGood && m_pFile) { Flush(); fclose(m_pFile); }
     void* buffer = m_pBuffer;
     FormHeap_Free(buffer);
     m_pBuffer = 0;
     m_pFile = 0;
+#endif
 }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004303B0 XB1.2.1 0x82148090 PC1.2 0x00430110 PC1.1 0x0042EB90 PC1.0 0x0042EC60 XB1.0 ?.
 void BSFile::Close()
 {
+#ifdef VIBLIVION
+    if (m_pFile)
+    {
+        // Flush may already have failed. Still release the stream, and keep
+        // the error visible to callers even if fclose itself succeeds.
+        if (m_bGood && !Flush())
+            m_bGood = false;
+        if (fclose(m_pFile) != 0)
+            m_bGood = false;
+    }
+    FormHeap_Free(m_pBuffer);
+#else
     if (m_bGood && m_pFile)
     {
         Flush();
         fclose(m_pFile);
     }
     delete m_pBuffer;
+#endif
     m_pBuffer = 0;
     m_pFile = 0;
 }
@@ -539,6 +556,10 @@ UInt32 BSFile::ReadF(void* apBuffer, UInt32 aiBytes)
 UInt32 BSFile::WriteF(const void* apBuffer, UInt32 aiBytes)
 {
     UInt32 ibytesWritten = FileWrite(static_cast<const UInt8*>(apBuffer), aiBytes);
+#ifdef VIBLIVION
+    if (ibytesWritten != aiBytes)
+        m_bGood = false;
+#endif
     iTrueFilePos += ibytesWritten;
     return ibytesWritten;
 }

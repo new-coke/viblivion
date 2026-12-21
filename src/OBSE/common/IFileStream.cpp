@@ -1,4 +1,7 @@
 #include "IPrefix.h"  // altered: the decomp build has no forced include; Browse dialogs removed
+#ifdef VIBLIVION
+#include <stdexcept>
+#endif
 #include "IFileStream.h"
 #include "IDebugLog.h"
 #include "IErrors.h"
@@ -68,6 +71,13 @@ bool IFileStream::Create(const char * name)
 /**
  *	Closes the current file
  */
+#ifdef VIBLIVION
+bool IFileStream::Close(void)
+{
+	HANDLE file = theFile;
+	theFile = NULL;
+	return !file || file == INVALID_HANDLE_VALUE || CloseHandle(file);
+#else
 void IFileStream::Close(void)
 {
 	if(theFile)
@@ -75,6 +85,7 @@ void IFileStream::Close(void)
 		CloseHandle(theFile);
 		theFile = NULL;
 	}
+#endif
 }
 
 void IFileStream::ReadBuf(void * buf, UInt32 inLength)
@@ -91,10 +102,18 @@ void IFileStream::WriteBuf(const void * buf, UInt32 inLength)
 	DWORD	bytesWritten;
 
 	// check for file expansion
+#ifdef VIBLIVION
+	if(streamOffset > streamLength && !SetEndOfFile(theFile))
+		throw std::runtime_error("could not extend file");
+
+	if (!WriteFile(theFile, buf, inLength, &bytesWritten, NULL) || bytesWritten != inLength)
+		throw std::runtime_error("incomplete file write");
+#else
 	if(streamOffset > streamLength)
 		SetEndOfFile(theFile);
 
 	WriteFile(theFile, buf, inLength, &bytesWritten, NULL);
+#endif
 
 	streamOffset += bytesWritten;
 

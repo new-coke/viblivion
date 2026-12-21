@@ -142,7 +142,11 @@ void LoadgameMenu::UpdatePictureText(SInt32 iNumb)
     }
     BSFile* pFile = plist->m_item;
     NiTexture* ptexture = pSaveLoadGame->GetSaveGameData(pFile, 0, pPlayername, pLocationname, pLevel, pDay, pFileDate, 0, &iscreenShotHeight, false);
+#ifdef VIBLIVION
+    snprintf(TempString, sizeof(TempString), "%s\n%s\n%s\n%s\n%s", pPlayername, pLocationname, pLevel, pDay, pFileDate);
+#else
     sprintf(TempString, "%s\n%s\n%s\n%s\n%s", pPlayername, pLocationname, pLevel, pDay, pFileDate);
+#endif
     this->pLoadText->Set(Tile::eString, TempString);
     this->pLoadPicture->Set(Tile::eUser0, (float)iscreenShotHeight);
     if (pimagetile)

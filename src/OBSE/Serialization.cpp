@@ -350,6 +350,85 @@ bool ResolveRefID(UInt32 refID, UInt32 * outRefID)
 }
 
 // internal event handlers
+#ifdef VIBLIVION
+bool StageSaveGame(const char* path, const char* pendingPath)
+{
+	// pass file path to plugins registered as listeners
+	PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_SaveGame, (void*)path, strlen(path), NULL);
+	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_SaveGame, (void*)path);
+
+	if (!s_currentFile.Create(pendingPath))
+	{
+		_ERROR("Could not stage co-save: %s", pendingPath);
+		return false;
+	}
+
+	try
+	{
+		// init header
+		s_fileHeader.signature =		Header::kSignature;
+		s_fileHeader.formatVersion =	Header::kVersion;
+		s_fileHeader.obseVersion =		OBSE_VERSION_INTEGER;
+		s_fileHeader.obseMinorVersion =	OBSE_VERSION_INTEGER_MINOR;
+		s_fileHeader.oblivionVersion =  OBLIVION_VERSION_1_2_416;
+		s_fileHeader.numPlugins =		0;
+
+		s_currentFile.Skip(sizeof(s_fileHeader));
+
+		// iterate through plugins
+		for(UInt32 i = 0; i < s_pluginCallbacks.size(); i++)
+		{
+			if(s_pluginCallbacks[i].save)
+			{
+				// set up header info
+				s_currentPlugin = i;
+
+				s_pluginHeader.opcodeBase = i ? g_pluginManager.GetBaseOpcode(i - 1) : kObseOpcodeBase;
+				s_pluginHeader.numChunks = 0;
+				s_pluginHeader.length = 0;
+
+				if(!s_pluginHeader.opcodeBase)
+				{
+					_ERROR("HandleSaveGame: plugin with default opcode base registered for serialization");
+					continue;
+				}
+
+				s_chunkOpen = false;
+
+				// call the plugin
+				s_pluginCallbacks[i].save(NULL);
+
+				// flush the remaining chunk data
+				FlushWriteChunk();
+
+				if(s_pluginHeader.numChunks)
+				{
+					UInt64	curOffset = s_currentFile.GetOffset();
+
+					s_currentFile.SetOffset(s_pluginHeaderOffset);
+					s_currentFile.WriteBuf(&s_pluginHeader, sizeof(s_pluginHeader));
+
+					s_currentFile.SetOffset(curOffset);
+
+					s_fileHeader.numPlugins++;
+				}
+			}
+		}
+
+		// write header
+		s_currentFile.SetOffset(0);
+		s_currentFile.WriteBuf(&s_fileHeader, sizeof(s_fileHeader));
+	}
+	catch(...)
+	{
+		s_currentFile.Close();
+		_ERROR("HandleSaveGame: exception during save");
+		return false;
+	}
+
+	return s_currentFile.Close();
+}
+#else
 void HandleSaveGame(const char * path)
 {
 	// pass file path to plugins registered as listeners
@@ -439,6 +518,7 @@ void HandleSaveGame(const char * path)
 		s_currentFile.Close();
 	}
 }
+#endif
 
 void HandlePreloadGame(const char * path)
 {
@@ -603,6 +683,7 @@ void HandleDeleteGame(const char * path)
 	DeleteFile(savePath.c_str());
 }
 
+#ifndef VIBLIVION
 void HandleRenameGame(const char * oldPath, const char * newPath)
 {
 	std::string	oldSavePath = ConvertSaveFileName(oldPath);
@@ -614,6 +695,7 @@ void HandleRenameGame(const char * oldPath, const char * newPath)
 	rename(oldSavePath.c_str(), newSavePath.c_str());
 }
 
+#endif
 void HandleNewGame(void)
 {
 	// iterate through plugins

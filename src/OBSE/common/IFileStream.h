@@ -16,7 +16,11 @@ class IFileStream : public IDataStream
 
 		bool	Create(const char * name);
 
+#ifdef VIBLIVION
+		bool	Close(void);
+#else
 		void	Close(void);
+#endif
 
 		HANDLE	GetHandle(void)	{ return theFile; }
 
