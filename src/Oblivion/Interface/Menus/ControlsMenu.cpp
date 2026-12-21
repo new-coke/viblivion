@@ -1001,8 +1001,8 @@ static const char kacControlsXML[] = R"XML(
 		<user0> <copy src="screen()" trait="width"/> <sub> 160 </sub> <min> 1160 </min> </user0>
 		<user1> 760 </user1>
 		<_top1> <copy src="me()" trait="height"/> <sub> 560 </sub> <div> 2 </div> </_top1>
-		<_left1> <copy src="me()" trait="width"/> <div> 2 </div> <sub> 230 </sub> </_left1>
-		<_right1> <copy src="me()" trait="width"/> <div> 2 </div> <add> 190 </add> </_right1>
+		<_left1> <copy src="me()" trait="width"/> <div> 2 </div> <sub> 270 </sub> </_left1>
+		<_right1> <copy src="me()" trait="width"/> <div> 2 </div> <add> 230 </add> </_right1>
 		<x> <copy src="screen()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
 		<y> <copy src="screen()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 		<_page1> <copy src="ControlsMenu" trait="user0"/> <eq> 1 </eq> </_page1>
