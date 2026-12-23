@@ -11067,6 +11067,9 @@ Actor::~Actor()
                 pPathBuilder->RemovePathForActor(this);
             CleanUpOtherMobileObjects(true);
             g_processManager.ReferDestructorNullOut(this);
+#ifdef VIBLIVION  // Port fix (G-162): arrows this actor fired must not keep a pointer to it
+            ArrowProjectile::ClearShooter(this);
+#endif
             SpectatorEventsRunning.RemoveActor(this);
             g_processManager.NullOutActorInCrimeList(this);
             if (GetCurrentAIProcess())

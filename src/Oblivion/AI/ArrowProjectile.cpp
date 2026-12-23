@@ -406,6 +406,32 @@ void ArrowProjectile::DeleteAttachedArrows(TESObjectREFR* apRef, bool abInstant)
     }
 }
 
+#ifdef VIBLIVION
+// Port fix (G-162): vanilla never clears pShooter. An arrow can outlive its shooter, for example one stuck in the
+// player who leaves while the shooter's cell unloads (TESObjectCELL::UnLoadAllTempData deletes created actors).
+// SaveGame then read the form ID from freed memory (0x006099D0 reads [pShooter+0xC] with only a null test) and
+// wrote a garbage ID, and the collision paths would call through the dangling pointer.
+void ArrowProjectile::ClearShooter(Actor* apShooter)
+{
+    if (!apShooter)
+        return;
+    static const PROCESS_TYPE kLists[] = {PROCESS_TYPE_HIGH, PROCESS_TYPE_MIDDLE_HIGH, PROCESS_TYPE_MIDDLE_LOW, PROCESS_TYPE_LOW};
+    for (PROCESS_TYPE eType : kLists)
+    {
+        for (BSSimpleList<MobileObject*>* plist = g_processManager.GetReferenceProcessList(eType)->GetHead(); plist && !plist->IsEmpty();
+             plist = plist->m_pkNext)
+        {
+            MobileObject* pmob = plist->m_item;
+            if (!pmob || !pmob->IsProjectile())
+                continue;
+            ArrowProjectile* parrow = dynamic_cast<ArrowProjectile*>(pmob);
+            if (parrow && parrow->pShooter == apShooter)
+                parrow->pShooter = 0;
+        }
+    }
+}
+#endif
+
 // Marks or deletes the arrows stuck to the given object.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00607E90 XB1.2.1 0x8239B830 PC1.2 0x00607CC0 PC1.1 0x005F9550 PC1.0 0x005F9620 XB1.0 ?.

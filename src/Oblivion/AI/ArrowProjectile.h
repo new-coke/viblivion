@@ -248,6 +248,10 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00607F90 XB1.2.1 0x8239B9B0 PC1.2 0x00607DC0 PC1.1 0x005F9650 PC1.0 0x005F9720 XB1.0 ?.
     static void DeleteAttachedArrows(TESBoundObject* apForm, SInt32 aiCount, TESObjectREFR* apActor, bool abDelete, bool abStuckOnly);
+#ifdef VIBLIVION
+    // Port fix (G-162): nulls pShooter on every live arrow fired by apShooter. Called as the actor is destroyed.
+    static void ClearShooter(Actor* apShooter);
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     ArrowProjectile::ArrowState GetState() { return eState; }
