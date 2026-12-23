@@ -233,12 +233,12 @@ static bool Cmd_Print_Execute(COMMAND_ARGS)
 	{
 		const char* str = eval.Arg(0)->GetString();
 		if (strlen(str) < 512)
-			Console_Print(str);
+			Console_Print("%s", str);
 		else
 			Console_Print_Long(str);
 #if _DEBUG
 		// useful for testing script output
-		_MESSAGE(str);
+		_MESSAGE("%s", str);
 #endif
 	}
 

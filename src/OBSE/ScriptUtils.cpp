@@ -27,14 +27,14 @@ const char* GetEditorID(TESForm* form)
 
 static void ShowError(const char* msg, void* userData)
 {
-	Console_Print(msg);
-	_MESSAGE(msg);
+	Console_Print("%s", msg);
+	_MESSAGE("%s", msg);
 }
 
 static bool ShowWarning(const char* msg, void* userData, bool canDisable)
 {
-	Console_Print(msg);
-	_MESSAGE(msg);
+	Console_Print("%s", msg);
+	_MESSAGE("%s", msg);
 	return false;
 }
 
@@ -765,14 +765,19 @@ ScriptToken* Eval_Subscript_Array_Number(OperatorType op, ScriptToken* lh, Scrip
 
 ScriptToken* Eval_Subscript_Elem_Number(OperatorType op, ScriptToken* lh, ScriptToken* rh, ExpressionEvaluator* context)
 {
-	UInt32 idx = rh->GetNumber();
+	SInt32 idx = (SInt32)rh->GetNumber();
 	ArrayElementToken* element = dynamic_cast<ArrayElementToken*>(lh);
 
-	if (!element->CanConvertTo(kTokenType_String)) {
+	if (!element || !element->CanConvertTo(kTokenType_String)) {
 		context->Error("Invalid subscript operation");
 		return nullptr;
 	}
-	return ScriptToken::Create(element, idx, idx);
+	const char* str = element->GetString();
+	if (idx < 0 && str)
+		idx += (SInt32)strlen(str);
+	if (idx < 0)
+		return ScriptToken::Create(element, 1, 0);
+	return ScriptToken::Create(element, (UInt32)idx, (UInt32)idx);
 }
 
 ScriptToken* Eval_Subscript_Elem_Slice(OperatorType op, ScriptToken* lh, ScriptToken* rh, ExpressionEvaluator* context)
@@ -782,7 +787,23 @@ ScriptToken* Eval_Subscript_Elem_Slice(OperatorType op, ScriptToken* lh, ScriptT
 		context->Error("Invalid array slice operation - array is unitialized or suuplied index doesn't match key type");
 		return nullptr;
 	}
-	return ScriptToken::Create(dynamic_cast<ArrayElementToken*>(lh), slice->m_lower, slice->m_upper);
+	ArrayElementToken* element = dynamic_cast<ArrayElementToken*>(lh);
+	if (!element || !element->GetString()) {
+		context->Error("Invalid subscript operation");
+		return nullptr;
+	}
+	SInt32 lower = (SInt32)slice->m_lower;
+	SInt32 upper = (SInt32)slice->m_upper;
+	SInt32 len = (SInt32)strlen(element->GetString());
+	if (lower < 0)
+		lower += len;
+	if (upper < 0)
+		upper += len;
+	if (upper < 0 || lower > upper)
+		return ScriptToken::Create(element, 1, 0);
+	if (lower < 0)
+		lower = 0;
+	return ScriptToken::Create(element, (UInt32)lower, (UInt32)upper);
 }
 
 ScriptToken* Eval_Subscript_Array_String(OperatorType op, ScriptToken* lh, ScriptToken* rh, ExpressionEvaluator* context)
@@ -817,7 +838,7 @@ ScriptToken* Eval_Subscript_Array_Slice(OperatorType op, ScriptToken* lh, Script
 ScriptToken* Eval_Subscript_StringVar_Number(OperatorType op, ScriptToken* lh, ScriptToken* rh, ExpressionEvaluator* context)
 {
 	SCRIPT_LOCAL* var = lh->GetVar();
-	SInt32 idx = rh->GetNumber();
+	SInt32 idx = (SInt32)rh->GetNumber();
 	if (var) {
 		StringVar* strVar = g_StringMap.Get(var->fValue);
 		if (!strVar) {
@@ -827,9 +848,11 @@ ScriptToken* Eval_Subscript_StringVar_Number(OperatorType op, ScriptToken* lh, S
 
 		if (idx < 0) {
 			// negative index counts from end of string
-			idx += strVar->GetLength();
+			idx += (SInt32)strVar->GetLength();
 		}
-		return ScriptToken::Create(var->fValue, idx, idx);
+		if (idx < 0)
+			return ScriptToken::Create(var->fValue, 1, 0);
+		return ScriptToken::Create(var->fValue, (UInt32)idx, (UInt32)idx);
 	}
 	else {
 		context->Error("Invalid variable");
@@ -841,15 +864,20 @@ ScriptToken* Eval_Subscript_StringVar_Slice(OperatorType op, ScriptToken* lh, Sc
 {
 	SCRIPT_LOCAL* var = lh->GetVar();
 	const Slice* slice = rh->GetSlice();
-	double upper = slice->m_upper;
-	double lower = slice->m_lower;
+	if (!var || !slice || slice->bIsString) {
+		context->Error("Invalid string var slice operation - variable invalid or variable is not a stirng var");
+		return NULL;
+	}
+
 	StringVar* strVar = g_StringMap.Get(var->fValue);
 	if (!strVar) {
 		context->Error("String var is uninitialized");
 		return NULL;
 	}
 
-	UInt32 len = strVar->GetLength();
+	SInt32 upper = (SInt32)slice->m_upper;
+	SInt32 lower = (SInt32)slice->m_lower;
+	SInt32 len = (SInt32)strVar->GetLength();
 	if (upper < 0) {
 		upper += len;
 	}
@@ -858,18 +886,22 @@ ScriptToken* Eval_Subscript_StringVar_Slice(OperatorType op, ScriptToken* lh, Sc
 		lower += len;
 	}
 
-	if (var && slice && !slice->bIsString) {
-		return ScriptToken::Create(var->fValue, lower, upper);
-	}
-	context->Error("Invalid string var slice operation - variable invalid or variable is not a stirng var");
-	return NULL;
+	if (upper < 0 || lower > upper)
+		return ScriptToken::Create(var->fValue, 1, 0);
+	if (lower < 0)
+		lower = 0;
+	return ScriptToken::Create(var->fValue, (UInt32)lower, (UInt32)upper);
 }
 
 ScriptToken* Eval_Subscript_String(OperatorType op, ScriptToken* lh, ScriptToken* rh, ExpressionEvaluator* context)
 {
-	UInt32 idx = (rh->GetNumber() < 0) ? strlen(lh->GetString()) + rh->GetNumber() : rh->GetNumber();
-	if (idx < strlen(lh->GetString()))
-		return ScriptToken::Create(std::string(lh->GetString()).substr(idx, 1));
+	const char* str = lh->GetString();
+	SInt32 len = str ? (SInt32)strlen(str) : 0;
+	SInt32 idx = (SInt32)rh->GetNumber();
+	if (idx < 0)
+		idx += len;
+	if (idx >= 0 && idx < len)
+		return ScriptToken::Create(std::string(str).substr((UInt32)idx, 1));
 	else
 		return ScriptToken::Create("");
 }

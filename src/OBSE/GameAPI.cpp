@@ -645,6 +645,11 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 	//extract args
 	while ((strIdx = fmtString.find('%', strIdx)) != -1)
 	{
+		if (strIdx + 1 >= fmtString.length())
+		{
+			fmtString.insert(strIdx, 1, '%');
+			break;
+		}
 		char argType = fmtString.at(strIdx+1);
 		switch (argType)
 		{
@@ -662,7 +667,12 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 				const char* toInsert = StringFromStringVar(strID);
 
 				if (toInsert && toInsert[0])
-					fmtString.insert(strIdx, toInsert);
+				{
+					std::string strVal(toInsert);
+					ConvertLiteralPercents(&strVal);
+					fmtString.insert(strIdx, strVal);
+					strIdx += strVal.length();
+				}
 			}
 			break;
 		case 'r':										//newline
@@ -688,7 +698,18 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 				fmtString.erase(strIdx, 2);
 				double fCharCode = 0;
 				if (args.Arg(args.kArgType_Float, &fCharCode))
-					fmtString.insert(strIdx, 1, (char)fCharCode);
+				{
+					char ch = (char)fCharCode;
+					if (ch == '%')
+					{
+						fmtString.insert(strIdx, "%%");
+						strIdx += 2;
+					}
+					else
+					{
+						fmtString.insert(strIdx, 1, ch);
+					}
+				}
 				else
 					return false;
 			}
@@ -891,32 +912,55 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 				if (!args.Arg(args.kArgType_Float, &data))
 					return false;
 
-				UInt64* hexArg = (UInt64*)(&f[argIdx++]);
-				*hexArg = data;
+				UInt64 hexVal = (UInt64)data;
 				fmtString.erase(strIdx, 2);
 				char width = 0;
 				if (strIdx < fmtString.length())
 				{
-					if (isdigit(fmtString[strIdx]))	//single-digit width specifier optionally follows %x
+					if (isdigit((unsigned char)fmtString[strIdx]))	//single-digit width specifier optionally follows %x
 					{
 						width = fmtString[strIdx];
 						fmtString.erase(strIdx, 1);
 					}
 				}
-				fmtString.insert(strIdx, "%0llX");
+				char hexBuf[32];
 				if (width)
-					fmtString.insert(strIdx + 2, 1, width);
-				strIdx++;
+					snprintf(hexBuf, sizeof(hexBuf), "%0*llX", width - '0', hexVal);
+				else
+					snprintf(hexBuf, sizeof(hexBuf), "%0llX", hexVal);
+				fmtString.insert(strIdx, hexBuf);
+				strIdx += strlen(hexBuf);
 			}
 			break;
 		default:											//float
 			{
-				double data = 0;
-				if (!args.Arg(args.kArgType_Float, &data))
-					return false;
+				size_t specIdx = strIdx + 1;
+				while (specIdx < fmtString.length() && strchr("-+ #0", fmtString[specIdx]))
+					specIdx++;
+				while (specIdx < fmtString.length() && isdigit((unsigned char)fmtString[specIdx]))
+					specIdx++;
+				if (specIdx < fmtString.length() && fmtString[specIdx] == '.')
+				{
+					specIdx++;
+					while (specIdx < fmtString.length() && isdigit((unsigned char)fmtString[specIdx]))
+						specIdx++;
+				}
+				if (specIdx < fmtString.length() && strchr("eEfFgG", fmtString[specIdx]))
+				{
+					double data = 0;
+					if (!args.Arg(args.kArgType_Float, &data))
+						return false;
 
-				f[argIdx++] = data;
-				strIdx++;
+					if (argIdx >= maxArgs)
+						return false;
+					f[argIdx++] = data;
+					strIdx = specIdx + 1;
+				}
+				else
+				{
+					fmtString.insert(strIdx, 1, '%');
+					strIdx += 2;
+				}
 			}
 		}
 	}
@@ -926,7 +970,7 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 		buffer[0] = '\0';
 		return true;
 	}
-	else if (sprintf(buffer, fmtString.c_str(), f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15], f[16], f[17], f[18], f[19]) > 0)
+	else if (snprintf(buffer, kMaxMessageLength, fmtString.c_str(), f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15], f[16], f[17], f[18], f[19]) > 0)
 	{
 		return true;
 	}
@@ -966,7 +1010,13 @@ bool ExtractFormatStringArgs(UInt32 fmtStringPos, char* buffer, const ParamInfo 
 		if (!bResult) {
 			DEBUG_PRINT("ExtractFormatStringArgs returns false");
 		}
+		va_end(args);
 		return bResult;
+	}
+
+	if ((UInt16)numArgs <= fmtStringPos) {
+		va_end(args);
+		return false;
 	}
 
 	numArgs -= fmtStringPos + 1;
@@ -976,7 +1026,10 @@ bool ExtractFormatStringArgs(UInt32 fmtStringPos, char* buffer, const ParamInfo 
 	{
 		bExtracted = v_ExtractArgsEx(fmtStringPos, paramInfo, scriptData, scriptObj, eventList, args);
 		if (!bExtracted)
+		{
+			va_end(args);
 			return false;
+		}
 	}
 
 	ScriptFormatStringArgs scriptArgs(numArgs, scriptData, scriptObj, eventList);
@@ -1202,8 +1255,8 @@ void ShowCompilerError(ScriptLineBuffer* lineBuf, const char * fmt, ...)
 	vsprintf_s(errorMsg, 0x200, fmt, args);
 
 	strcat_s(errorHeader, 0x400, errorMsg);
-	Console_Print(errorHeader);
-	_MESSAGE(errorHeader);
+	Console_Print("%s", errorHeader);
+	_MESSAGE("%s", errorHeader);
 
 	va_end(args);
 }

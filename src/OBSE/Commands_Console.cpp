@@ -36,7 +36,7 @@ bool Cmd_PrintToConsole_Execute(COMMAND_ARGS)
 		if (strlen(buffer) < 512)
 		{
 			result = 1;
-			Console_Print(buffer);
+			Console_Print("%s", buffer);
 		}
 		else
 			Console_Print_Long(buffer);
@@ -238,7 +238,7 @@ static bool Cmd_PrintD_Execute(COMMAND_ARGS)
 		{
 			const char* str = eval.Arg(0)->GetString();
 			if (strlen(str) < 512)
-				Console_Print(str);
+				Console_Print("%s", str);
 			else
 				Console_Print_Long(str);
 		}
@@ -258,12 +258,12 @@ bool Cmd_DBG_echo_Execute(COMMAND_ARGS)
 		if (strlen(buffer) < 512)
 		{
 			result = 1;
-			Console_Print(buffer);
+			Console_Print("%s", buffer);
 		}
 		else
 			Console_Print_Long(buffer);
 
-		_MESSAGE(buffer);
+		_MESSAGE("%s", buffer);
 	}
 
 	return true;

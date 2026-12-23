@@ -2139,7 +2139,7 @@ static bool Cmd_DumpMagicEffectUnknowns_Execute(COMMAND_ARGS)
 		MEdump+=(char)PRIV(magic, EffectSetting_iEffectLoadedCount);
 		MEdump+="  ";
 		MEdump+=(char)PRIV(magic, EffectSetting_iAssociatedItemLoadedCount);
-		_MESSAGE(MEdump.c_str());
+		_MESSAGE("%s", MEdump.c_str());
 		result = 1;
 	}
 	return true;

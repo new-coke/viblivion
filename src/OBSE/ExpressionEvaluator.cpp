@@ -131,8 +131,8 @@ void ExpressionEvaluator::PrintStackTrace() {
 	while (eval) {
 		sprintf_s(output, sizeof(output), "  %s @%04X script %08X", CommandNameAt(eval->script, eval->m_baseOffset),
 			eval->m_baseOffset, eval->script ? eval->script->GetFormID() : 0);
-		_MESSAGE(output);
-		Console_Print(output);
+		_MESSAGE("%s", output);
+		Console_Print("%s", output);
 
 		eval = eval->m_parent;
 	}
@@ -321,7 +321,7 @@ bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgsIn, UInt32 fmtS
 	va_list& varArgs = kArgs.list;
 	// first simply evaluate all arguments, whether intended for fmt string or cmd args
 	if (ExtractArgs()) {
-		if (NumArgs() < fmtStringPos) {
+		if (NumArgs() <= fmtStringPos) {
 			// uh-oh.
 			return false;
 		}
@@ -807,6 +807,17 @@ ScriptToken* ExpressionEvaluator::Evaluate()
 				Error("Unknown command return type %d while executing command in ExpressionEvaluator::Evaluate()", oldToken, retnType);
 			}
 			delete oldToken;
+		}
+
+		if (!curToken)
+		{
+			*m_opcodeOffsetPtr = m_data - m_scriptData;
+			while (operands.size())
+			{
+				delete operands.top();
+				operands.pop();
+			}
+			return NULL;
 		}
 
 		if (!(curToken->Type() == kTokenType_Operator))
