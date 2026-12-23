@@ -1418,6 +1418,10 @@ void ExtraDataList::AddExtraCopy(BSExtraData* apCopy)
         break;
     case EXTRA_TRAVELHORSE:
         SetTravelHorse((TESObjectREFR*)((ExtraTravelHorse*)apCopy)->pHorse);
+#ifdef VIBLIVION
+        if (TESObjectREFR* pHorse = (TESObjectREFR*)((ExtraTravelHorse*)apCopy)->pHorse)
+            pHorse->SetTargeted(true);
+#endif
         break;
     case EXTRA_XTARGET:
         SetXTarget(((ExtraXTarget*)apCopy)->pTarget);
@@ -2340,6 +2344,13 @@ void ExtraDataList::InitItem(TESForm* apOwner)
                 Warning("Unable to find travel horse %08X. Travel horse data will be removed.", tempID);
                 RemoveExtra(pItem, true);
             }
+#ifdef VIBLIVION
+            else
+            {
+                ((ExtraTravelHorse*)pItem)->pHorse->SetTargeted(true);
+                ((ExtraTravelHorse*)pItem)->LinkTravelHorse();
+            }
+#endif
             break;
         }
         case EXTRA_XTARGET:
@@ -5674,11 +5685,19 @@ void ExtraDataList::SetTravelHorse(TESObjectREFR* apRef)
     {
         ExtraTravelHorse* pextra = (ExtraTravelHorse*)GetExtraData(EXTRA_TRAVELHORSE);
         if (pextra)
+        {
             pextra->pHorse = apRef;
+#ifdef VIBLIVION
+            pextra->LinkTravelHorse();
+#endif
+        }
         else
         {
             pextra = new ExtraTravelHorse();
             pextra->pHorse = apRef;
+#ifdef VIBLIVION
+            pextra->LinkTravelHorse();
+#endif
             AddExtra(pextra);
         }
     }

@@ -87,7 +87,7 @@ static bool Cmd_GetTravelHorse_Execute(COMMAND_ARGS)
 	if (!thisObj) return true;
 
 	ExtraTravelHorse* xHorse = GetXData<ExtraTravelHorse>(thisObj->GetExtra(), EXTRA_TRAVELHORSE);
-	if (xHorse)
+	if (xHorse && xHorse->pHorse)
 		*refResult = xHorse->pHorse->GetFormID();
 	return true;
 }
@@ -104,16 +104,11 @@ static bool Cmd_SetTravelHorse_Execute(COMMAND_ARGS)
 	if (!thisObj || thisObj->GetFormType() != kFormType_ACHR) return true;	//only NPCs may have travel horses
 
 	ExtraTravelHorse* xHorse = GetXData<ExtraTravelHorse>(thisObj->GetExtra(), EXTRA_TRAVELHORSE);
-	if (xHorse) {
+	if (xHorse && xHorse->pHorse)
 		*refResult = xHorse->pHorse->GetFormID();
-		xHorse->pHorse = objectRef;
-	}
-	else
-	{
-		xHorse = new ExtraTravelHorse();
-		xHorse->pHorse = objectRef;
-		thisObj->GetExtra()->AddExtra(xHorse);
-	}
+	if (objectRef)
+		objectRef->SetTargeted(true);
+	thisObj->GetExtra()->SetTravelHorse(objectRef);
 
 	return true;
 }

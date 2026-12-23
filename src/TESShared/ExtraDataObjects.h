@@ -1334,11 +1334,21 @@ class ExtraTravelHorse : public BSExtraData
 public:
     // FUNCTION PC1.2.1 0x0042A6A0 XB1.2.1 ? PC1.2 0x0042A4B0 PC1.1 0x00428870 PC1.0 0x00428970 XB1.0 ?.
     ExtraTravelHorse();
+#ifdef VIBLIVION
+    virtual ~ExtraTravelHorse();
+    void LinkTravelHorse();
+    void UnlinkTravelHorse();
+    static void ClearTravelHorse(TESObjectREFR* apTarget);
+#endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0042AE30 XB1.2.1 ? PC1.2 F0x0042AC40 PC1.1 F0x0041C120 PC1.0 F0x0041C2B0 XB1.0 ?.
     virtual bool Compare(BSExtraData* other);
 
     TESObjectREFR* pHorse; // 0C. Name src: OR PDB
+#ifdef VIBLIVION
+    ExtraTravelHorse* pPrevTravelHorse;
+    ExtraTravelHorse* pNextTravelHorse;
+#endif
 };
 
 #endif

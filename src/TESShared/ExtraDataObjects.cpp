@@ -8,6 +8,9 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include <string.h>
+#ifdef VIBLIVION
+#include <mutex>
+#endif
 #include "TESShared/Animation.h"
 #include "TESShared/InventoryChanges.h"
 #include "TESShared/ExtraDataList.h"
@@ -1302,11 +1305,80 @@ ExtraMerchantContainer::ExtraMerchantContainer() : BSExtraData(EXTRA_MERCHANTCON
     pContainer = 0;
 }
 
+#ifdef VIBLIVION
+static ExtraTravelHorse* s_pTravelHorseHead = 0;
+static std::mutex s_kTravelHorseMutex;
+#endif
+
 // FUNCTION PC1.2.1 0x0042A6A0 XB1.2.1 ? PC1.2 0x0042A4B0 PC1.1 0x00428870 PC1.0 0x00428970 XB1.0 ?.
 ExtraTravelHorse::ExtraTravelHorse() : BSExtraData(EXTRA_TRAVELHORSE)
 {
     pHorse = 0;
+#ifdef VIBLIVION
+    pPrevTravelHorse = 0;
+    pNextTravelHorse = 0;
+#endif
 }
+
+#ifdef VIBLIVION
+ExtraTravelHorse::~ExtraTravelHorse()
+{
+    UnlinkTravelHorse();
+}
+
+void ExtraTravelHorse::LinkTravelHorse()
+{
+    std::lock_guard<std::mutex> kLock(s_kTravelHorseMutex);
+    if (pPrevTravelHorse || s_pTravelHorseHead == this)
+        return;
+    pNextTravelHorse = s_pTravelHorseHead;
+    if (s_pTravelHorseHead)
+        s_pTravelHorseHead->pPrevTravelHorse = this;
+    s_pTravelHorseHead = this;
+}
+
+void ExtraTravelHorse::UnlinkTravelHorse()
+{
+    std::lock_guard<std::mutex> kLock(s_kTravelHorseMutex);
+    if (!pPrevTravelHorse && s_pTravelHorseHead != this)
+        return;
+    if (pPrevTravelHorse)
+        pPrevTravelHorse->pNextTravelHorse = pNextTravelHorse;
+    else
+        s_pTravelHorseHead = pNextTravelHorse;
+    if (pNextTravelHorse)
+        pNextTravelHorse->pPrevTravelHorse = pPrevTravelHorse;
+    pPrevTravelHorse = 0;
+    pNextTravelHorse = 0;
+}
+
+void ExtraTravelHorse::ClearTravelHorse(TESObjectREFR* apTarget)
+{
+    if (!apTarget)
+        return;
+    std::lock_guard<std::mutex> kLock(s_kTravelHorseMutex);
+    for (ExtraTravelHorse* pCur = s_pTravelHorseHead; pCur;)
+    {
+        ExtraTravelHorse* pNext = pCur->pNextTravelHorse;
+        if (pCur->pHorse == apTarget)
+        {
+            pCur->pHorse = 0;
+            if (pCur->pPrevTravelHorse || s_pTravelHorseHead == pCur)
+            {
+                if (pCur->pPrevTravelHorse)
+                    pCur->pPrevTravelHorse->pNextTravelHorse = pNext;
+                else
+                    s_pTravelHorseHead = pNext;
+                if (pNext)
+                    pNext->pPrevTravelHorse = pCur->pPrevTravelHorse;
+                pCur->pPrevTravelHorse = 0;
+                pCur->pNextTravelHorse = 0;
+            }
+        }
+        pCur = pNext;
+    }
+}
+#endif
 
 // FUNCTION PC1.2.1 0x0042A6C0 XB1.2.1 ? PC1.2 0x0042A4D0 PC1.1 0x004288D0 PC1.0 0x004289D0 XB1.0 ?.
 ExtraLevCreaModifier::ExtraLevCreaModifier() : BSExtraData(EXTRA_LEVCREA_MOD)
