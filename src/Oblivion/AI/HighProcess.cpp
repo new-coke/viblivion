@@ -1008,6 +1008,10 @@ void HighProcess::SetDefaultHeadTrackTarget(TESObjectREFR* pRef)
 {
     HeadTrackingTargets[BaseProcess::HEAD_TRACK_TYPE_DEFAULT] = pRef;
     HeadTrackingTargetFlags[BaseProcess::HEAD_TRACK_TYPE_DEFAULT] = true;
+#ifdef VIBLIVION
+    if (pRef)
+        pRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 
@@ -1018,6 +1022,10 @@ void HighProcess::SetActionHeadTrackTarget(TESObjectREFR* pRef)
 {
     HeadTrackingTargets[BaseProcess::HEAD_TRACK_TYPE_ACTION] = pRef;
     HeadTrackingTargetFlags[BaseProcess::HEAD_TRACK_TYPE_ACTION] = true;
+#ifdef VIBLIVION
+    if (pRef)
+        pRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 
@@ -1028,6 +1036,10 @@ void HighProcess::SetScriptHeadTrackTarget(TESObjectREFR* pRef)
 {
     HeadTrackingTargets[BaseProcess::HEAD_TRACK_TYPE_SCRIPT] = pRef;
     HeadTrackingTargetFlags[BaseProcess::HEAD_TRACK_TYPE_SCRIPT] = true;
+#ifdef VIBLIVION
+    if (pRef)
+        pRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 
@@ -1038,6 +1050,10 @@ void HighProcess::SetCombatHeadTrackTarget(TESObjectREFR* pRef)
 {
     HeadTrackingTargets[BaseProcess::HEAD_TRACK_TYPE_COMBAT] = pRef;
     HeadTrackingTargetFlags[BaseProcess::HEAD_TRACK_TYPE_COMBAT] = true;
+#ifdef VIBLIVION
+    if (pRef)
+        pRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 
@@ -1047,6 +1063,10 @@ void HighProcess::SetHeadTrackTarget(BaseProcess::HEAD_TRACK_TYPE aType, TESObje
 {
     HeadTrackingTargets[aType] = apRef;
     HeadTrackingTargetFlags[aType] = true;
+#ifdef VIBLIVION
+    if (apRef)
+        apRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 
@@ -1057,6 +1077,10 @@ void HighProcess::SetDialogHeadTrackTarget(TESObjectREFR* pRef)
 {
     HeadTrackingTargets[BaseProcess::HEAD_TRACK_TYPE_DIALOG] = pRef;
     HeadTrackingTargetFlags[BaseProcess::HEAD_TRACK_TYPE_DIALOG] = true;
+#ifdef VIBLIVION
+    if (pRef)
+        pRef->SetTargeted(true);
+#endif
     OnNewHeadTrackTarget();
 }
 

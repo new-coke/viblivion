@@ -275,6 +275,10 @@ void MobileObject::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags)
             g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel());
             delete pCurrentProcess;
             pCurrentProcess = 0;
+#ifdef VIBLIVION
+            if (m_Extra.GetHeadTrackTargetExtra())
+                m_Extra.SetHeadTrackTargetExtra(0);
+#endif
         }
         break;
     case 0:
@@ -789,6 +793,10 @@ void MobileObject::FinishInitLoadGame(UInt32 aiFlags, UInt32 aiOldFlags)
         g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel());
         delete pCurrentProcess;
         pCurrentProcess = 0;
+#ifdef VIBLIVION
+        if (m_Extra.GetHeadTrackTargetExtra())
+            m_Extra.SetHeadTrackTargetExtra(0);
+#endif
     }
     else if (m_spData3D == 0 && this != pPlayer)
     {

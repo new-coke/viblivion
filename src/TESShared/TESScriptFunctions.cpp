@@ -6607,6 +6607,9 @@ bool Script::LookFunction(SCRIPT_FUNCTION_ARGS)
         if (pActor && pActor->GetCurrentAIProcess())
         {
             pActor->GetCurrentAIProcess()->SetScriptHeadTrackTarget(pTarget);
+#ifdef VIBLIVION
+            pTarget->SetTargeted(true);
+#endif
             pActor->GetExtra()->SetHeadTrackTargetExtra(pTarget);
         }
     }

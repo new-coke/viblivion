@@ -1357,6 +1357,10 @@ void ExtraDataList::AddExtraCopy(BSExtraData* apCopy)
         break;
     case EXTRA_HEAD_TRACK_TARGET:
         ExtraDataList::SetHeadTrackTargetExtra(((ExtraHeadingTarget*)apCopy)->pheadingtarget);
+#ifdef VIBLIVION
+        if (TESObjectREFR* pTarget = ((ExtraHeadingTarget*)apCopy)->pheadingtarget)
+            pTarget->SetTargeted(true);
+#endif
         break;
     case EXTRA_POISON:
         SetPoison((AlchemyItem*)((ExtraPoison*)apCopy)->pPoison);
@@ -6111,7 +6115,16 @@ void ExtraDataList::InitLoadGame(UInt32 aiFlags, UInt32 aiOldFlags, TESObjectREF
     }
     TESObjectREFR* ptarget = GetHeadTrackTargetExtra();
     if (ptarget)
+#ifdef VIBLIVION
+    {
+        TESObjectREFR* presolved = dynamic_cast<TESObjectREFR*>(TESForm::GetFormByNumericID((UInt32)(uintptr_t)ptarget));
+        SetHeadTrackTargetExtra(presolved);
+        if (presolved)
+            presolved->SetTargeted(true);
+    }
+#else
         SetHeadTrackTargetExtra(dynamic_cast<TESObjectREFR*>(TESForm::GetFormByNumericID((UInt32)(uintptr_t)ptarget)));
+#endif
 }
 
 // Name & args & locals src: OR PDB.

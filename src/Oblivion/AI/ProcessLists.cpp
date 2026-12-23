@@ -3535,6 +3535,11 @@ void ProcessLists::ReferDestructorNullOut(TESObjectREFR* apActor)
                     pproc->ClearMovementStoped();
                 }
             }
+#ifdef VIBLIVION
+            ExtraHeadingTarget* pheading = (ExtraHeadingTarget*)pactor->GetExtra()->GetExtraData(EXTRA_HEAD_TRACK_TARGET);
+            if (pheading && pheading->pheadingtarget == apActor)
+                pactor->GetExtra()->SetHeadTrackTargetExtra(0);
+#endif
             if (apActor->IsActor())
             {
                 pactor->RemoveDispostionModifierForActor((Actor*)apActor);
@@ -3625,6 +3630,14 @@ void ProcessLists::ReferDestructorNullOut(TESObjectREFR* apActor)
             }
         }
     }
+#ifdef VIBLIVION
+    if (pPlayer)
+    {
+        ExtraHeadingTarget* pheading = (ExtraHeadingTarget*)pPlayer->GetExtra()->GetExtraData(EXTRA_HEAD_TRACK_TARGET);
+        if (pheading && pheading->pheadingtarget == apActor)
+            pPlayer->GetExtra()->SetHeadTrackTargetExtra(0);
+    }
+#endif
     RemoveActorCloseToPlayer((Actor*)apActor);
 }
 
