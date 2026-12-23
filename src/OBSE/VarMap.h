@@ -103,6 +103,7 @@ protected:
 		void Insert(UInt32 varID, Var* var)
 		{
 			vars[varID] = var;
+			cache.Remove(varID);
 		}
 
 		void	Delete(UInt32 varID)
@@ -114,6 +115,7 @@ protected:
 
 				delete var;
 				vars.erase(varID);
+				cache.Remove(varID);
 			}
 			tempVars.erase(varID);
 			SetIDAvailable(varID);
@@ -131,6 +133,7 @@ protected:
 				toErase = iter;
 				++iter;
 				vars.erase(toErase);
+				cache.Reset();
 			}
 
 			vars.clear();
