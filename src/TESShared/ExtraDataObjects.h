@@ -14,12 +14,22 @@ class ExtraAction : public BSExtraData
 public:
     // FUNCTION PC1.2.1 0x00429D30 XB1.2.1 ? PC1.2 0x00429B40 PC1.1 0x00427B10 PC1.0 0x00427C00 XB1.0 ?.
     ExtraAction();
+#ifdef VIBLIVION
+    virtual ~ExtraAction();
+    void LinkActionRef();
+    void UnlinkActionRef();
+    static void ClearActionRef(TESObjectREFR* apRef);
+#endif
     // Locals src: FNV PDB.
     // FUNCTION PC1.2.1 F0x0042AE30 XB1.2.1 ? PC1.2 F0x0042AC40 PC1.1 F0x0041C120 PC1.0 F0x0041C2B0 XB1.0 ?.
     virtual bool Compare(BSExtraData* other);
 
     UInt8 eAction; // 0C. Name src: OR PDB
     TESObjectREFR* pActionRef; // 10. Name src: OR PDB
+#ifdef VIBLIVION
+    ExtraAction* pPrevAction;
+    ExtraAction* pNextAction;
+#endif
 };
 
 #endif

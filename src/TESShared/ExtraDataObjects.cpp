@@ -1128,12 +1128,67 @@ ExtraMapMarker::ExtraMapMarker(MapMarkerData* apMapData) : BSExtraData(EXTRA_MAP
     pMapData = apMapData;
 }
 
+#ifdef VIBLIVION
+static ExtraAction* s_pActionHead = 0;
+#endif
+
 // FUNCTION PC1.2.1 0x00429D30 XB1.2.1 ? PC1.2 0x00429B40 PC1.1 0x00427B10 PC1.0 0x00427C00 XB1.0 ?.
 ExtraAction::ExtraAction() : BSExtraData(EXTRA_ACTION)
 {
     eAction = 1;
     pActionRef = 0;
+#ifdef VIBLIVION
+    pPrevAction = 0;
+    pNextAction = 0;
+#endif
 }
+
+#ifdef VIBLIVION
+ExtraAction::~ExtraAction()
+{
+    UnlinkActionRef();
+}
+
+void ExtraAction::LinkActionRef()
+{
+    if (pPrevAction || s_pActionHead == this)
+        return;
+    pNextAction = s_pActionHead;
+    if (s_pActionHead)
+        s_pActionHead->pPrevAction = this;
+    s_pActionHead = this;
+}
+
+void ExtraAction::UnlinkActionRef()
+{
+    if (!pPrevAction && s_pActionHead != this)
+        return;
+    if (pPrevAction)
+        pPrevAction->pNextAction = pNextAction;
+    else
+        s_pActionHead = pNextAction;
+    if (pNextAction)
+        pNextAction->pPrevAction = pPrevAction;
+    pPrevAction = 0;
+    pNextAction = 0;
+}
+
+void ExtraAction::ClearActionRef(TESObjectREFR* apRef)
+{
+    if (!apRef)
+        return;
+    for (ExtraAction* pCur = s_pActionHead; pCur;)
+    {
+        ExtraAction* pNext = pCur->pNextAction;
+        if (pCur->pActionRef == apRef)
+        {
+            pCur->pActionRef = 0;
+            pCur->UnlinkActionRef();
+        }
+        pCur = pNext;
+    }
+}
+#endif
 
 // Args src: OR PDB.
 // FUNCTION PC1.2.1 0x00429DE0 XB1.2.1 ? PC1.2 0x00429BF0 PC1.1 0x00427BA0 PC1.0 0x00427C90 XB1.0 ?.
