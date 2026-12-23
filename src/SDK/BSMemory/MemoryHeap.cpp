@@ -636,11 +636,11 @@ static DWORD GuardHeapEnv(char* apBuf, DWORD auiSize)
 // overruns and use-after-free fault at the culprit. Overruns inside the 16-byte rounding are caught on free.
 namespace GuardHeap
 {
-    static const size_t kPage = 0x1000;
-    static const size_t kArena = (size_t)1 << 40;      // 1 TB of address space, reserved only
+    static const size_t kArenaPages = (size_t)1 << 28;  // address space only: 1 TB of 4 KB pages, 4 TB of 16 KB ones
     static const UInt32 kMagic = 0x47554152;            // 'GUAR'
     static const UInt8 kFill = 0xAB;
     struct Header { void* apCaller[6]; UInt32 uiMagic; UInt32 uiPages; size_t uiSize; };   // 64 bytes: keeps 16-byte alignment
+    static size_t uiPage = 0;                           // the system's, 16 KB on Apple silicon: the least it protects
     static char* pArena = 0;
     static volatile LONG64 iNextPage = 0;
     static int iEnabled = -1;
@@ -651,13 +651,19 @@ namespace GuardHeap
         {
             char buf[8] = {0};
             bool on = GuardHeapEnv(buf, sizeof(buf)) && buf[0] == '1';
+            iEnabled = 0;   // off while reserving: the POSIX VirtualAlloc allocates under its lock and would come back here
             if (on)
-                pArena = (char*)VirtualAlloc(0, kArena, MEM_RESERVE, PAGE_NOACCESS);
+            {
+                SYSTEM_INFO kInfo;
+                GetSystemInfo(&kInfo);
+                uiPage = kInfo.dwPageSize;
+                pArena = (char*)VirtualAlloc(0, kArenaPages * uiPage, MEM_RESERVE, PAGE_NOACCESS);
+            }
             iEnabled = (on && pArena) ? 1 : 0;
         }
         return iEnabled == 1;
     }
-    static bool Owns(const void* p) { return pArena && (const char*)p >= pArena && (const char*)p < pArena + kArena; }
+    static bool Owns(const void* p) { return pArena && (const char*)p >= pArena && (const char*)p < pArena + kArenaPages * uiPage; }
     static Header* HeaderOf(void* p)
     {
         Header* h = (Header*)((char*)p - sizeof(Header));
@@ -668,7 +674,7 @@ namespace GuardHeap
             if (f)
             {
                 fprintf(f, "bad free %p:", p);
-                for (char* q = (char*)(((uintptr_t)p & ~(uintptr_t)15) - sizeof(Header)); q > (char*)p - 64 * kPage; q -= 16)
+                for (char* q = (char*)(((uintptr_t)p & ~(uintptr_t)15) - sizeof(Header)); q > (char*)p - 64 * uiPage; q -= 16)
                 {
                     MEMORY_BASIC_INFORMATION mbi;
                     if (!VirtualQuery(q, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
@@ -696,14 +702,14 @@ namespace GuardHeap
         size_t rounded = (size + 15) & ~(size_t)15;
         if (!rounded)
             rounded = 16;
-        size_t pages = (rounded + sizeof(Header) + kPage - 1) / kPage;
+        size_t pages = (rounded + sizeof(Header) + uiPage - 1) / uiPage;
         LONG64 first = InterlockedExchangeAdd64(&iNextPage, (LONG64)(pages + 1)); // +1: the guard page
-        if ((size_t)(first + pages + 1) * kPage > kArena)
+        if ((size_t)(first + pages + 1) > kArenaPages)
             __debugbreak();                              // arena exhausted
-        char* base = pArena + (size_t)first * kPage;
-        if (!VirtualAlloc(base, pages * kPage, MEM_COMMIT, PAGE_READWRITE))
+        char* base = pArena + (size_t)first * uiPage;
+        if (!VirtualAlloc(base, pages * uiPage, MEM_COMMIT, PAGE_READWRITE))
             __debugbreak();
-        char* user = base + pages * kPage - rounded;
+        char* user = base + pages * uiPage - rounded;
         Header* h = (Header*)(user - sizeof(Header));
         h->uiMagic = kMagic;
         h->uiPages = (UInt32)pages;
@@ -723,8 +729,8 @@ namespace GuardHeap
         for (size_t i = h->uiSize; i < rounded; ++i)
             if (((UInt8*)p)[i] != kFill)
                 __debugbreak();                          // small overrun past the requested size
-        char* base = (char*)p + rounded - (size_t)h->uiPages * kPage;
-        VirtualFree(base, (size_t)h->uiPages * kPage, MEM_DECOMMIT);
+        char* base = (char*)p + rounded - (size_t)h->uiPages * uiPage;
+        VirtualFree(base, (size_t)h->uiPages * uiPage, MEM_DECOMMIT);
     }
 }
 // VIBLIVION_GUARD_HEAP=2: canaries, a poisoned quarantine of freed blocks, allocating stacks; damage to GuardHeap.log.
