@@ -1259,7 +1259,13 @@ bool RefMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, TESObjectREFR* aKey
         MarkedNext.SetMark(true);
         if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
+#ifdef VIBLIVION
+        // The thread that unlinks the node releases the value in DeleteNode, as in Remove. Retail also released it
+        // here, racing another thread's Find/DeleteNode on shared RefMap instances (pQueuedReferencesMap,
+        // pQueuedHelmetMap, LipMap): both dropped a reference on the same value.
+#else
         Current.GetPointer()->Data = 0;
+#endif
         UnmarkedCurrent.pPointer = Current.GetPointer();
         UnmarkedCurrent.SetMark(false);
         if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))

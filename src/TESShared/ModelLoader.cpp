@@ -6815,7 +6815,11 @@ bool RefMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<Qu
 void RefMap::LockFreeMapInterface::DeleteNode(HashListNode* apNode)
 {
     apNode->Data = 0;
+#ifdef VIBLIVION
+    apNode->pDeletedNext = pDeleteHead;
+#else
     *(HashListNode**)&apNode->Data = pDeleteHead;
+#endif
     pDeleteHead = apNode;
     iDeleteCount++;
     if (iDeleteCount == pOwner->iDeleteBatchSize)
@@ -6834,13 +6838,21 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
     while (pDeleteHead)
     {
         HashListNode* pNode = pDeleteHead;
+#ifdef VIBLIVION
+        pDeleteHead = pNode->pDeletedNext;
+#else
         pDeleteHead = *(HashListNode**)&pNode->Data;
+#endif
         bool bKeep = false;
         for (UInt32 i = 0; i < ireferencedNodeCount; i++)
         {
             if (pNode == ppSnapshot[i])
             {
+#ifdef VIBLIVION
+                pNode->pDeletedNext = pKept;
+#else
                 *(HashListNode**)&pNode->Data = pKept;
+#endif
                 inewDeleteCount++;
                 pKept = pNode;
                 bKeep = true;
@@ -6850,7 +6862,9 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
         if (!bKeep)
         {
             TESObjectREFR* pKey = pNode->Key;
+#ifndef VIBLIVION
             *(HashListNode**)&pNode->Data = 0;
+#endif
             pOwner->DeleteKey(pKey);
             delete pNode;
         }
@@ -6918,6 +6932,9 @@ bool RefMap::GetAt(TESObjectREFR* aKey, NiPointer<QueuedReference>& arData)
 RefMapNode::HashListNode(TESObjectREFR* apKey, const NiPointer<QueuedReference>& aspValue)
 {
     pNext.Clear();
+#ifdef VIBLIVION
+    pDeletedNext = 0;
+#endif
     Key = apKey;
     Data = aspValue;
 }
