@@ -10555,6 +10555,11 @@ void Actor::Resurrect(bool abResetInventory, bool abAttach3D, bool abGetupResure
     bDeadFlag = 0;
     if (this != pPlayer)
     {
+#ifdef VIBLIVION
+        // Port fix: ~LowProcess deletes a created current/run-once package, but NullOutActorsPackage only clears ExtraPackage for
+        // actors still in a process list, and this actor is being removed. Drop the shared ExtraPackage before deleting the process.
+        ClearSharedCreatedPackageExtra();
+#endif
         if (pCurrentProcess)
             g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel());
         delete pCurrentProcess;

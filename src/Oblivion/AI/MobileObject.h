@@ -89,6 +89,9 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0065A050 XB1.2.1 0x82405608 PC1.2 0x00659B80 PC1.1 0x00645CC0 PC1.0 0x00645F00 XB1.0 ?.
     void CleanUpOtherMobileObjects(bool abMagicCaster);
+#ifdef VIBLIVION
+    void ClearSharedCreatedPackageExtra();
+#endif
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0065AD00 XB1.2.1 0x82408080 PC1.2 0x0065A830 PC1.1 0x00646320 PC1.0 0x00646530 XB1.0 ?.
     PROCESS_TYPE GetDesiredProcessLevel();

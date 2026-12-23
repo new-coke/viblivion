@@ -273,6 +273,9 @@ void MobileObject::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags)
         if (pCurrentProcess)
         {
             g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel());
+#ifdef VIBLIVION
+            ClearSharedCreatedPackageExtra();
+#endif
             delete pCurrentProcess;
             pCurrentProcess = 0;
         }
@@ -395,10 +398,23 @@ void MobileObject::Revert(UInt32 aiFlags)
         && pCurrentProcess && (GetDisabled() || GetDelete()))
     {
         g_processManager.RemoveReference(this, (PROCESS_TYPE)pCurrentProcess->GetProcessLevel());
+#ifdef VIBLIVION
+        ClearSharedCreatedPackageExtra();
+#endif
         delete pCurrentProcess;
         pCurrentProcess = 0;
     }
 }
+
+#ifdef VIBLIVION
+void MobileObject::ClearSharedCreatedPackageExtra()
+{
+    TESPackage* pExtraPkg = m_Extra.GetPackageExtra();
+    if (pExtraPkg && pExtraPkg->GetIsCreated() && pCurrentProcess
+        && (pExtraPkg == pCurrentProcess->pCurrentPackage || pExtraPkg == pCurrentProcess->GetRunOncePackage()))
+        m_Extra.RemovePackageExtra();
+}
+#endif
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0065A560 XB1.2.1 0x82406E60 PC1.2 0x0065A090 PC1.1 0x006454E0 PC1.0 0x00645720 XB1.0 ?.
@@ -787,6 +803,9 @@ void MobileObject::FinishInitLoadGame(UInt32 aiFlags, UInt32 aiOldFlags)
     if (((GetFormFlags() & kFormFlags_Deleted) ? true : false) || ((GetFormFlags() & kFlags_Disabled) ? true : false))
     {
         g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel());
+#ifdef VIBLIVION
+        ClearSharedCreatedPackageExtra();
+#endif
         delete pCurrentProcess;
         pCurrentProcess = 0;
     }

@@ -6094,7 +6094,12 @@ void TESObjectREFR::Disable()
                 ((TESObjectREFR*)pFurnitureProcess->GetCurrentFurniture())->SetMarkerUsed(pFurnitureProcess->GetCurrentFurnitureIndex(), false);
             }
             if (((MobileObject*)this)->GetCurrentAIProcess())
+            {
+#ifdef VIBLIVION
+                ((MobileObject*)this)->ClearSharedCreatedPackageExtra();
+#endif
                 delete ((MobileObject*)this)->GetCurrentAIProcess();
+            }
             ((MobileObject*)this)->pCurrentProcess = 0;
         }
     }
