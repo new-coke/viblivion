@@ -446,7 +446,11 @@ LockFreeMap<unsigned int, NiPointer<ExteriorCellLoaderTask> >::LockFreeMap(UInt3
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }

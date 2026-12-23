@@ -968,7 +968,11 @@ LockFreeMap<TESObjectREFR*, BSTreeNode*>::LockFreeMap(UInt32 auiMaxThreads, UInt
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -1156,7 +1160,9 @@ bool ModelMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, const char* aKey)
         MarkedNext.SetMark(true);
         if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
+#ifndef VIBLIVION
         Current.GetPointer()->Data = 0;
+#endif
         MarkedPointer<HashListNode> UnmarkedCurrent(Current.GetPointer());
         UnmarkedCurrent.SetMark(false);
         if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))

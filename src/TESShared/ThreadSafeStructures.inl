@@ -253,7 +253,11 @@ LockFreeQueue<T>::LockFreeQueue(UInt32 auiMaxThreads, UInt32 auiDeleteBatchSize)
     pHead = pNode;
     pTail = pNode;
     iDeleteBatchSize = auiDeleteBatchSize;
+#ifdef VIBLIVION
+    pReferencedNodes = new LockFreeQueueNode*[auiMaxThreads * 2]();
+#else
     pReferencedNodes = new LockFreeQueueNode*[auiMaxThreads * 2];
+#endif
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
 

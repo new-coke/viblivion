@@ -2928,7 +2928,11 @@ LockFreeMap<char const*, Model*>::LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNu
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -2940,7 +2944,11 @@ LockFreeMap<char const*, KFModel*>::LockFreeMap(UInt32 auiMaxThreads, UInt32 aui
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -6469,13 +6477,21 @@ void ModelMap::LockFreeMapInterface::ScanForDeletedNodes()
     while (pDeleteHead)
     {
         HashListNode* pNode = pDeleteHead;
+#ifdef VIBLIVION
+        pDeleteHead = pNode->pDeletedNext;
+#else
         pDeleteHead = (HashListNode*)pNode->Data;
+#endif
         bool bKeep = false;
         for (UInt32 i = 0; i < ireferencedNodeCount; i++)
         {
             if (pNode == ppSnapshot[i])
             {
+#ifdef VIBLIVION
+                pNode->pDeletedNext = pKept;
+#else
                 pNode->Data = (Model*)pKept;
+#endif
                 inewDeleteCount++;
                 pKept = pNode;
                 bKeep = true;
@@ -6490,7 +6506,11 @@ void ModelMap::LockFreeMapInterface::ScanForDeletedNodes()
             operator delete(pNode);
         }
     }
+#ifdef VIBLIVION
+    delete[] ppSnapshot;
+#else
     operator delete(ppSnapshot);
+#endif
     pDeleteHead = pKept;
     iDeleteCount = inewDeleteCount;
 }
@@ -6504,7 +6524,14 @@ bool ModelMap::LockFreeMapInterface::GetAt(UInt32 aiBucket, const char* aKey, Mo
     {
         arData = Current.GetPointer()->Data;
         if (Current.GetPointer()->GetMark())
+#ifdef VIBLIVION
+        {
             bResult = false;
+            arData = 0;
+        }
+#else
+            bResult = false;
+#endif
     }
     ClearReferencedNodes();
     return bResult;
@@ -6584,6 +6611,9 @@ bool ModelMap::LockFreeMapInterface::GetFirst(UInt32 aiBucket, const char*& arKe
         bresult = true;
         if (!Current.GetPointer()->GetMark())
             break;
+#ifdef VIBLIVION
+        arData = 0;
+#endif
     }
     ClearReferencedNodes();
     return bresult;
@@ -6616,6 +6646,9 @@ bool RefMap::LockFreeMapInterface::GetFirst(UInt32 aiBucket, TESObjectREFR*& arK
         bresult = true;
         if (!Current.GetPointer()->GetMark())
             break;
+#ifdef VIBLIVION
+        arData = 0;
+#endif
     }
     ClearReferencedNodes();
     return bresult;
@@ -6869,7 +6902,14 @@ bool RefMap::LockFreeMapInterface::GetAt(UInt32 aiBucket, TESObjectREFR* aKey, N
     {
         arData = Current.GetPointer()->Data;
         if (Current.GetPointer()->GetMark())
+#ifdef VIBLIVION
+        {
             bResult = false;
+            arData = 0;
+        }
+#else
+            bResult = false;
+#endif
     }
     ClearReferencedNodes();
     return bResult;
@@ -7026,7 +7066,11 @@ LockFreeMap<TESObjectREFR*, NiPointer<QueuedReference> >::LockFreeMap(UInt32 aui
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -7038,7 +7082,11 @@ LockFreeMap<AnimIdle*, NiPointer<QueuedAnimIdle> >::LockFreeMap(UInt32 auiMaxThr
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -7050,7 +7098,11 @@ LockFreeMap<TESObjectREFR*, NiPointer<QueuedHelmet> >::LockFreeMap(UInt32 auiMax
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }

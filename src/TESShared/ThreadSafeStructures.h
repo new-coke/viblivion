@@ -1563,11 +1563,17 @@ public:
             pNext.Clear();
             Key = apKey;
             Data = apValue;
+#ifdef VIBLIVION
+            pDeletedNext = 0;
+#endif
         }
 
         const char* Key;               // 00. Name src: OR PDB
         Model* Data;                  // 04 Links the node into the deleted list once unlinked. Name src: inferred
         MarkedPointer<HashListNode> pNext;   // 08. Name src: OR PDB
+#ifdef VIBLIVION
+        HashListNode* pDeletedNext;
+#endif
     };
 
     // Per-thread state: three hazard cells, the search window and the deleted-node list.
@@ -1602,8 +1608,12 @@ public:
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         void DeleteNode(HashListNode* apNode)
         {
+#ifdef VIBLIVION
+            apNode->pDeletedNext = pDeleteHead;
+#else
             apNode->Data = 0;
             apNode->Data = (Model*)pDeleteHead;
+#endif
             pDeleteHead = apNode;
             iDeleteCount++;
             if (iDeleteCount == pOwner->iDeleteBatchSize)

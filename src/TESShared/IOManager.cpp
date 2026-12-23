@@ -581,7 +581,11 @@ LockFreeMap<__int64, NiPointer<BSTask<__int64> > >::LockFreeMap(UInt32 auiMaxThr
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
+#ifdef VIBLIVION
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3]();
+#else
     pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
+#endif
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
