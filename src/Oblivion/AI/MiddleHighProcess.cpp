@@ -1107,7 +1107,11 @@ void MiddleHighProcess::SetRunOncePackage(TESPackage* apPack)
 {
     if (!apPack || (pRunOncePackage && pRunOncePackage->GetIsCreated()))
     {
+#ifdef VIBLIVION
+        if (this->pRunOncePackage && !apPack && this->pRunOncePackage->GetIsCreated())
+#else
         if (this->pRunOncePackage && !apPack)
+#endif
         {
             if (pSaveLoadGame->GetLoading())
                 pSaveLoadGame->DeleteForm(this->pRunOncePackage);

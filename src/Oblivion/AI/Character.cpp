@@ -918,6 +918,9 @@ bool Character::InitiateDialogue(Actor* apTarget, bool bflag, TESTopic* pTopic)
     StopCurrentDialogue();
     StopCombat(0);
     this->pCurrentProcess->SetRunOncePackage(0);
+#ifdef VIBLIVION
+    pTempPack = GetCurrentAIProcess() ? GetCurrentAIProcess()->pCurrentPackage : 0;
+#endif
     if (GetActorValue(ActorValue::INVISIBILITY) > 0)
         MagicTarget::Dispel(MagicSystem::INVISIBILITY, (MagicCaster*)0);
     if (apTarget == pPlayer)
@@ -928,7 +931,11 @@ bool Character::InitiateDialogue(Actor* apTarget, bool bflag, TESTopic* pTopic)
     }
     else
         return false;
+#ifdef VIBLIVION
+    if (pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetPackType() != PTYPE_SPECTATOR)
+#else
     if (pCurrentProcess->pCurrentPackage)
+#endif
         GetExtra()->SetPackageExtra(pCurrentProcess->pCurrentPackage, pCurrentProcess->iCurrentProcedureIndex, pCurrentProcess->GetTarget(),
             pCurrentProcess->GetCurrentActionComplete(), pCurrentProcess->IsTargetActivated());
     pCurrentProcess->ClearActionHeadTrackTarget();

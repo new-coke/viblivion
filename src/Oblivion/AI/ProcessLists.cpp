@@ -1475,6 +1475,41 @@ void ProcessLists::NullOutSpectatorPackage(SpectatorEvent* apEvent)
     if (apEvent && pDataHandler && !pDataHandler->GetClearingData())
     {
         TESPackage* pspecpackage = apEvent->pSpecPackage;
+#ifdef VIBLIVION
+        static const PROCESS_TYPE kLists[] = {PROCESS_TYPE_HIGH, PROCESS_TYPE_MIDDLE_HIGH, PROCESS_TYPE_MIDDLE_LOW, PROCESS_TYPE_LOW};
+        for (PROCESS_TYPE eType : kLists)
+        {
+            ReferenceProcessList* pList = GetReferenceProcessList(eType);
+            if (!pList)
+                continue;
+            BSSimpleList<MobileObject*>* plist = pList->GetHead();
+            while (plist)
+            {
+                if (plist->IsEmpty())
+                    break;
+                if (plist->m_item && plist->m_item->IsActor())
+                {
+                    Actor* pactor = (Actor*)plist->m_item;
+                    if (pactor->GetExtra()->GetPackageExtra() == pspecpackage)
+                        pactor->GetExtra()->RemovePackageExtra();
+                    BaseProcess* pproc = pactor->GetCurrentAIProcess();
+                    if (pproc)
+                    {
+                        if (pspecpackage == pproc->GetPackageThatIsRunning())
+                        {
+                            pactor->EndInterruptPackage();
+                            pproc->ClearActionHeadTrackTarget();
+                        }
+                        if (pproc->GetRunOncePackage() == pspecpackage)
+                            pproc->SetRunOncePackage(0);
+                        if (pproc->pCurrentPackage == pspecpackage)
+                            pproc->pCurrentPackage = 0;
+                    }
+                }
+                plist = plist->m_pkNext;
+            }
+        }
+#else
         for (SInt32 i = 0; i < 2; i++)
         {
             ReferenceProcessList* pList;
@@ -1501,6 +1536,7 @@ void ProcessLists::NullOutSpectatorPackage(SpectatorEvent* apEvent)
                 plist = plist->m_pkNext;
             }
         }
+#endif
     }
 }
 
