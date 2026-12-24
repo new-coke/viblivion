@@ -593,7 +593,10 @@ public:
 		}
 	}
 
-	Matrix(const UInt8 modID, const double length) : isMat(true), id(g_ArrayMap.CreateArray(modID)), is2d(false), h(length), w(length), y(0), x(0) {
+	struct OwnerSlot { UInt32 index; };
+
+	// <Modified from original>
+	Matrix(OwnerSlot owner, const double length) : isMat(true), id(g_ArrayMap.CreateArray(owner.index)), is2d(false), h(length), w(length), y(0), x(0) {
 		arr = g_ArrayMap.Get(id);
 		rows.push_back(NULL);
 		rows[0] = arr;
@@ -601,11 +604,12 @@ public:
 			arr->Get(y, true)->SetNumber(0);
 	}
 
-	Matrix(const UInt8 modID, const double height, const double width) : isMat(true), id(g_ArrayMap.CreateArray(modID)), is2d(true), h(height), w(width), y(0), x(0) {
+	// <Modified from original>
+	Matrix(OwnerSlot owner, const double height, const double width) : isMat(true), id(g_ArrayMap.CreateArray(owner.index)), is2d(true), h(height), w(width), y(0), x(0) {
 		arr = g_ArrayMap.Get(id);
 		for ( y = 0; y < h; ++y ) {
-			ArrayID rid = g_ArrayMap.CreateArray(modID);
-			arr->Get(x, true)->SetArray(rid, modID);
+			ArrayID rid = g_ArrayMap.CreateArray(owner.index);
+			arr->Get(x, true)->SetArray(rid, owner.index);
 			rows[x] = g_ArrayMap.Get(rid);
 			for ( x = 0; x < w; ++x )
 				rows[y]->Get(x, true)->SetNumber(0);
@@ -613,7 +617,8 @@ public:
 	}
 
 	// creates an h x w Matrix in which all elements are 0.
-	static Matrix genZeroMatrix(const double height, const double width, const UInt8 modID) {
+	// <Modified from original>
+	static Matrix genZeroMatrix(const double height, const double width, const UInt32 modID) {
 		Matrix mat = Matrix();
 		mat.h = height;
 		mat.w = width;
@@ -648,7 +653,8 @@ public:
 
 	// creates a d x d square Matrix in which all elements
 	// along the diagonal are 1 and all other elements are 0.
-	static Matrix genIdentityMatrix(const double dim, const UInt8 modID) {
+	// <Modified from original>
+	static Matrix genIdentityMatrix(const double dim, const UInt32 modID) {
 		Matrix mat = Matrix();
 		mat.h = mat.w = dim;
 		if ( dim == 1 )
@@ -676,7 +682,8 @@ public:
 
 	// creates a 3x3 Matrix that can be left-multiplied with a 3-vector or another 3x3 Matrix
 	// to cause a rotation around the given axis. Rotation given in degrees.
-	static Matrix genRotationMatrix(const char axis, const double theta, const UInt8 modID) {
+	// <Modified from original>
+	static Matrix genRotationMatrix(const char axis, const double theta, const UInt32 modID) {
 		const double pi = 3.1415926535;
 		double costheta = cos(pi/180 * theta);
 		double sintheta = sin(pi/180 * theta);
@@ -913,6 +920,7 @@ public:
 	}
 
 	// returns the cross (vector) product of two vectors
+	// <Modified from original>
 	Matrix cross(Matrix factor) {
 		if ( !isMat || !(factor.isMat) )
 			throw std::runtime_error("Not matrix");
@@ -920,7 +928,7 @@ public:
 			throw std::runtime_error("Cross product defined only for vectors");
 		if ( lenVector() != 3 || factor.lenVector() != 3 )
 			throw std::runtime_error("Cross product defined only in exactly 3 dimensions");
-		Matrix cross = Matrix(arr->m_owningModIndex, 3);
+		Matrix cross = Matrix(OwnerSlot{arr->m_owningModIndex}, 3);
 		double a;
 		double b;
 		double c;

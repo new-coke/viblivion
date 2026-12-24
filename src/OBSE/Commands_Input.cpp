@@ -607,15 +607,16 @@ static bool Cmd_GetCursorPos_Execute(COMMAND_ARGS)
 }
 
 // key = key/button code, data = set of mod indices of mods which have registered key as a custom control
-typedef std::map< UINT, std::set<UInt8> > RegisteredControlMap;
+typedef std::map< UINT, std::set<UInt32> > RegisteredControlMap;
 static RegisteredControlMap registeredControls;
 
+// <Modified from original>
 static bool Cmd_SetIsControl_Execute(COMMAND_ARGS)
 {
 	// registers or unregisters a key for a particular mod
 	UInt32 key = 0;
 	UInt32 bIsControl = 1;
-	UInt8 modIndex = scriptObj->GetModIndex();
+	UInt32 modIndex = scriptObj->GetModIndex();
 	result = 0;
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &key, &bIsControl) && key < kMaxMacros)

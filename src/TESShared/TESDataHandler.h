@@ -8,6 +8,8 @@
 #include "TESShared/TESSkill.h"
 #include "Types.h"
 
+extern const UInt32 iNextIDStart;
+
 // Enum src: OR PDB
 // Type location src: inferred.
 enum COUNT_TYPE
@@ -186,7 +188,7 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004470B0 XB1.2.1 0x821655F8 PC1.2 0x004472D0 PC1.1 0x00441980 PC1.0 0x00441A00 XB1.0 ?.
     bool SaveForm(TESForm* pForm, bool master);
-    // Whether a form ID belongs to a form created at runtime (0xFF index).
+    // Runtime-created forms use the final 20-bit index, 0xFFFFF.
     bool IsFormIDCreated(UInt32 aiFormID);
     // Called around loading the saved globals. Names unknown.
     void SetMasterFileLargeBuffer(SInt32 aiLargeBuffer);
@@ -381,7 +383,8 @@ public:
 #endif
 private:
     UInt32 iNumCompile;             // 8D0 number of loaded files. Name src: OR PDB
-    TESFile* pFileIndex[255];       // 8D4 loaded files by compile index. Name src: OR PDB
+    // 1,048,575
+    TESFile* pFileIndex[0xFFFFF];       // Loaded files by dense load-order ordinal.
     bool bMasterSave;              // CD0 Name src: OR PDB. Name src: OR PDB
     bool bSaveLoadGame;            // CD1 Name src: OR PDB. Name src: OR PDB
 #if OBLIVION_VERSION < OBLIVION_1_2_0214

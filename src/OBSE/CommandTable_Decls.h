@@ -762,6 +762,8 @@ extern CommandInfo kCommandInfo_ModPCSpellEffectiveness;
 extern CommandInfo kCommandInfo_GetPCSpellEffectivenessModifier;
 extern CommandInfo kCommandInfo_GetCurrentFrameIndex;
 extern CommandInfo kCommandInfo_GetNthModName;
+extern CommandInfo kCommandInfo_GetNthActiveModName;
+extern CommandInfo kCommandInfo_GetLocalFormIDString;
 extern CommandInfo kCommandInfo_GetName;
 extern CommandInfo kCommandInfo_GetStringGameSetting;
 extern CommandInfo kCommandInfo_GetModelPath;

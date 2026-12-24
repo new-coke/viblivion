@@ -425,6 +425,18 @@
 				>
 			</File>
 			<File
+				RelativePath="TESShared\PluginAssetID.cpp"
+				>
+			</File>
+			<File
+				RelativePath="TESShared\TerrainLODFallback.cpp"
+				>
+			</File>
+			<File
+				RelativePath="TESShared\PluginFormID.cpp"
+				>
+			</File>
+			<File
 				RelativePath="TESShared\TESFile.cpp"
 				>
 			</File>

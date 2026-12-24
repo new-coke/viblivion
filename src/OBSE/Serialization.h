@@ -2,6 +2,7 @@
 #pragma once
 
 #include "OBSE/PluginAPI.h"
+#include "TESShared/PluginFormID.h"
 
 extern OBSESerializationInterface	g_OBSESerializationInterface;
 
@@ -35,6 +36,25 @@ bool	GetNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
 bool	PeekNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
 UInt32	ReadRecordData(void * buf, UInt32 length);
 
+UInt32 ResolveModIndex(UInt32 index);
+// Only the original one-byte owner field uses FF for a dynamic script.
+inline bool FitsLegacyOwner(UInt32 index)
+{
+	return index < PluginFormID::FirstExtended || index == PluginFormID::Created;
+}
+
+inline void WriteOwnerIndex(OBSESerializationInterface* intfc, UInt32 index, bool legacy)
+{
+	if (legacy)
+	{
+		const UInt8 owner = index == PluginFormID::Created ? 0xff : static_cast<UInt8>(index);
+		intfc->WriteRecordData(&owner, sizeof(owner));
+	}
+	else
+		intfc->WriteRecordData(&index, sizeof(index));
+}
+
+UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth);
 bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
 
 // internal event handlers

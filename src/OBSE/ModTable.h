@@ -20,8 +20,8 @@ class ModTable
 {
 public:
 	bool		IsModLoaded (const std::string& name);
-	UInt8		GetModIndex (const std::string& name);
-	bool		SetAlias (const std::string& name, UInt8 modIndex);
+	UInt32		GetModIndex (const std::string& name);
+	bool		SetAlias (const std::string& name, UInt32 modIndex);
 	std::string	GetAlias (const std::string& actualName);
 
 	static ModTable& Get ();
@@ -30,7 +30,7 @@ private:
 
 	ModTable ();
 
-	typedef std::map <std::string, UInt8> AliasMap;
+	typedef std::map <std::string, UInt32> AliasMap;
 
 	AliasMap	m_aliasMap;
 };

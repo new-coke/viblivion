@@ -1630,12 +1630,13 @@ void DoDeferredDelete()
 	}
 }
 
+// <Modified from original>
 static bool Cmd_DeleteReference_Execute(COMMAND_ARGS)
 {
 	result = 0;
 
 	// Don't delete temp refs or non-dynamic refs
-	if (thisObj && thisObj->GetModIndex() == 0xFF && !(thisObj->GetFormFlags() & kRefFlags_Temporary))
+	if (thisObj && thisObj->IsCloned() && !(thisObj->GetFormFlags() & kRefFlags_Temporary))
 	{
 		// don't delete objects in inventories
 		// references must be disabled before deletion

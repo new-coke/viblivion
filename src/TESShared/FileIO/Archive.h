@@ -115,7 +115,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0042EC70 XB1.2.1 0x82142530 PC1.2 0x0042E9D0 PC1.1 0x0042CDF0 PC1.0 0x0042CEA0 XB1.0 ?.
     static void AddToFileList(BSSimpleList<const char*>* apFileNameList,
-        const char* apSearchName, const char* apBaseFilename, ARCHIVE_TYPE aeArchiveType);
+        const char* apSearchName, const char* apBaseFilename, ARCHIVE_TYPE aeArchiveType, bool* complete = nullptr);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0042D840 XB1.2.1 0x82141E38 PC1.2 0x0042D5A0 PC1.1 0x0042C8F0 PC1.0 0x0042C9A0 XB1.0 ?.
     static void LoadInvalidationFile(const char* apFileName);
@@ -124,7 +124,7 @@ public:
     static void CleanupArchiveStringsAfterStartup();
     // Name src: EXE. Args src: OR PDB.
     // FUNCTION PC1.2.1 0x0042DB50 XB1.2.1 0x82142800 PC1.2 0x0042D8B0 PC1.1 0x0042BF40 PC1.0 0x0042BFB0 XB1.0 ?.
-    static BSHash** AddArchiveToFileList(Archive* apArchive, UInt32 aiNumFiles, BSHash** apHashArray, BSHash& arDirectoryHash, BSHash& arSearchHash, BSSimpleList<const char*>* apFileNameList, const char* apBaseFilename);
+    static BSHash** AddArchiveToFileList(Archive* apArchive, UInt32 aiNumFiles, BSHash** apHashArray, BSHash& arDirectoryHash, BSHash& arSearchHash, BSSimpleList<const char*>* apFileNameList, const char* apBaseFilename, bool* complete = nullptr);
     // Name src: EXE. Args src: OR PDB.
     // FUNCTION PC1.2.1 0x0042DDF0 XB1.2.1 0x82142AE0 PC1.2 0x0042DB50 PC1.1 0x0042C1C0 PC1.0 0x0042C230 XB1.0 ?.
     static bool GetRandomFileNameForDirectory(const char* apDirectory, char* apFileName, ARCHIVE_TYPE aeArchiveType);

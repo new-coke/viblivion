@@ -242,41 +242,25 @@ bool TESRegion::Validate()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004A2FF0 XB1.2.1 ? PC1.2 0x004A2E20 PC1.1 0x0049C040 PC1.0 0x0049C150 XB1.0 ?.
-UInt16 TESRegion::GetSaveSize()
+UInt32 TESRegion::GetSaveSize(UInt16 count)
 {
-    return pDataHandler->GetRegionList()->ItemsInList() * 8 + 2;
+    return sizeof(UInt16) + count * sizeof(SavedWeather);
 }
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004A3020 XB1.2.1 0x821D1DB8 PC1.2 0x004A2E50 PC1.1 0x0049C070 PC1.0 0x0049C180 XB1.0 ?.
-void TESRegion::SaveGame()
+void TESRegion::SaveGame(SavedWeather* regions, UInt16 count)
 {
-    UInt16 icount = 0;
-    UInt16* pcount = (UInt16*)pSaveLoadGame->GetBufferPointer();
-    pSaveLoadGame->SaveGameData(&icount, 2);
-    if (pDataHandler->GetRegionList())
-    {
-        for (BSSimpleList<TESRegion*>* plist = pDataHandler->GetRegionList(); plist; plist = plist->m_pkNext)
-        {
-            if (plist->IsEmpty())
-                break;
-            TESRegion* pregion = plist->m_item;
-            UInt32 iregionID = 0;
-            float flastWeatherUpdate = 0.0f;
-            if (pregion)
-            {
-                iregionID = pregion->GetFormID();
-                flastWeatherUpdate = pregion->fLastWeatherUpdate;
-            }
-            pSaveLoadGame->SaveNumericID(&iregionID, 4);
-            pSaveLoadGame->SaveGameData(&flastWeatherUpdate, 4);
-            icount++;
-        }
-    }
-    *pcount = (UInt16)icount;
+    UInt16 diskCount = count;
 #ifdef XENON  // saves are little-endian
-    NiEndian::Swap16((char*)pcount, 1);
+    NiEndian::Swap16((char*)&diskCount, 1);
 #endif
+    pSaveLoadGame->SaveGameData(&diskCount, sizeof(diskCount));
+    for (UInt32 i = 0; i < count; ++i)
+    {
+        pSaveLoadGame->SaveNumericID(&regions[i].regionID, sizeof(regions[i].regionID));
+        pSaveLoadGame->SaveGameData(&regions[i].lastUpdate, sizeof(regions[i].lastUpdate));
+    }
 }
 
 // Name & locals src: OR PDB.
@@ -291,8 +275,13 @@ void TESRegion::LoadGame()
         float flastWeatherUpdate = 0.0f;
         pSaveLoadGame->LoadNumericID(&iregionID, 4);
         pSaveLoadGame->LoadGameData(&flastWeatherUpdate, 4);
-        TESRegion* pregion = dynamic_cast<TESRegion*>(TESForm::GetFormByNumericID(iregionID));
-        if (pregion)
-            pregion->fLastWeatherUpdate = flastWeatherUpdate;
+        RestoreWeather({iregionID, flastWeatherUpdate});
     }
+}
+
+void TESRegion::RestoreWeather(const SavedWeather& weather)
+{
+    TESRegion* region = dynamic_cast<TESRegion*>(TESForm::GetFormByNumericID(weather.regionID));
+    if (region)
+        region->fLastWeatherUpdate = weather.lastUpdate;
 }

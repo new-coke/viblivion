@@ -221,7 +221,19 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
-#include "TESShared/DiskLayout.h"
+#ifdef VIBLIVION
+#include "TESShared/TESSound.h"
+namespace
+{
+    struct RegionSoundFile
+    {
+        UInt32 soundID;
+        UInt32 flags;
+        UInt32 chance;
+    };
+    static_assert(sizeof(RegionSoundFile) == 12, "RDSD uses 12-byte entries");
+}
+#endif
 
 // FUNCTION PC1.2.1 0x004A55C0 XB1.2.1 ? PC1.2 0x004A53D0 PC1.1 0x0049DFC0 PC1.0 0x0049E0D0 XB1.0 ?.
 TESRegionDataSound::TESRegionDataSound()
@@ -342,26 +354,31 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             apFile->GetChunkData((UInt32&)sounds.eType);
             return true;
         }
-        UInt32 uisize = apFile->GetChunkSize();
-#ifdef VIBLIVION  // file entries are 12 bytes: sound ID, flags, chance
-        UInt32 uicount = uisize / 12;
-        if (uisize != 4)
+#ifdef VIBLIVION
+        const UInt32 size = apFile->GetChunkSize();
+        if (size % sizeof(RegionSoundFile)) return false;
+        if (!size) return true;
+        std::vector<RegionSoundFile> entries(size / sizeof(RegionSoundFile));
+        if (!apFile->GetChunkData(entries.data(), size)) return false;
+        for (auto& entry : entries)
         {
-            static const DiskField kFields[] = { VIBLIVION_DISK_FIELD(TESRegionSound, pSound, 0),
-                VIBLIVION_DISK_FIELD(TESRegionSound, uiFlags, 4), VIBLIVION_DISK_FIELD(TESRegionSound, uiChance, 8) };
-            TESRegionSound* tmpArray = new TESRegionSound[uicount];
-            UInt8* pdisk = new UInt8[uicount * 12 + 1];
-            apFile->GetChunkData(pdisk, uicount * 12);
-            for (UInt32 j = 0; j < uicount; j++)
-                DiskToMem(&tmpArray[j], pdisk + j * 12, 12, kFields, VIBLIVION_DISK_COUNT(kFields));
-            delete[] pdisk;
+            TESForm::AddCompileIndex(entry.soundID, apFile);
+            TESSound* sound = entry.soundID ? pDataHandler->GetSound(entry.soundID) : nullptr;
+            if (!sound) continue;
+            auto* item = new TESRegionSound;
+            item->pSound = sound;
+            item->uiFlags = entry.flags;
+            item->uiChance = entry.chance;
+            sounds.soundList.Append(item);
+        }
+        return true;
 #else
+        UInt32 uisize = apFile->GetChunkSize();
         UInt32 uicount = uisize / sizeof(TESRegionSound);
         if (uisize != 4)
         {
             TESRegionSound* tmpArray = new TESRegionSound[uicount];
             apFile->GetChunkData(tmpArray, uicount * sizeof(TESRegionSound));
-#endif
             UInt32 i = uicount;
             if (i > 0)
             {
@@ -384,6 +401,7 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             delete[] tmpArray;
             return true;
         }
+#endif
     }
     return false;
 }

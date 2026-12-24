@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/DistantLODLoader.cpp).
 #include "BSHavok/bhkBlendController.h"
+#include "TESShared/PluginAssetID.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
 #include "BSHavok/bhkEntityListener.h"
@@ -575,11 +576,11 @@ void DistantLODLoader::ClearData()
 // FUNCTION PC1.2.1 0x004BCC60 XB1.2.1 0x821F0DF0 PC1.2 0x004BC980 PC1.1 0x004B3AF0 PC1.0 0x004B3C30 XB1.0 -.
 void DistantLODLoaderTask::Run()
 {
-    BSFile* pfile = GetFile(ARCHIVE_TYPE_INDEX_MESHES, ARCHIVE_TYPE_MESHES);
-    if (!pfile)
+    BSFile* pfile = nullptr;
+    if (GetFileName() && *GetFileName())
     {
-        const char* pName = GetFileName();
-        pfile = FileFinder::GetBSFile(pName, NiFile::READ_ONLY, 0x800);
+        pfile = GetFile(ARCHIVE_TYPE_INDEX_MESHES, ARCHIVE_TYPE_MESHES);
+        if (!pfile) pfile = FileFinder::GetBSFile(GetFileName(), NiFile::READ_ONLY, 0x800);
     }
     DISTANT_LOD_DATA* pData = pDistantLODData;
     if (pData)
@@ -962,12 +963,12 @@ void DistantLODLoader::QueueCellLoad(TESWorldSpace* apWorld, SInt32 aiCellX, SIn
         return;
     if (CellIsQueued(aiCellX, aiCellY))
         return;
-    if (apWorld->GetParent())
-        apWorld = apWorld->GetParent();
-    if (aiWhatToLoad == GridDistant::LOAD_OBJECTS && !apWorld->GetCellHasLODObjects((SInt16)aiCellX, (SInt16)aiCellY))
+    TESWorldSpace* lodWorld = apWorld->GetParent() ? apWorld->GetParent() : apWorld;
+    if (aiWhatToLoad == GridDistant::LOAD_OBJECTS && !lodWorld->GetCellHasLODObjects((SInt16)aiCellX, (SInt16)aiCellY)
+        && !PluginAssetID::HasDistantReferences(*apWorld, aiCellX, aiCellY))
         return;
     DISTANT_LOD_DATA* pcelldata = new DISTANT_LOD_DATA;
-    pcelldata->pWorld = apWorld;
+    pcelldata->pWorld = bExternalLODDataFiles.uValue.b ? apWorld : lodWorld;
     pcelldata->iX = aiCellX;
     pcelldata->iY = aiCellY;
     pcelldata->spFullNode = apFullNode;
@@ -979,9 +980,11 @@ void DistantLODLoader::QueueCellLoad(TESWorldSpace* apWorld, SInt32 aiCellX, SIn
     if (bExternalLODDataFiles.uValue.b)
     {
         char pfileName[0x104];
-        sprintf(pfileName, "DistantLOD\\%s_%i_%i.lod", pcelldata->pWorld->GetFormEditorID(), aiCellX, aiCellY);
+        sprintf(pfileName, "DistantLOD\\%s_%i_%i.lod", lodWorld->GetFormEditorID(), aiCellX, aiCellY);
         if (FileFinder::pFinder && FileFinder::pFinder->Exist(pfileName, 0, 0, 1))
             sptask = new DistantLODLoaderTask(pfileName, (IO_TASK_PRIORITY)DistantLODDataPriorityMap[aePriority], this, pcelldata);
+        else if (PluginAssetID::HasDistantReferences(*apWorld, aiCellX, aiCellY))
+            sptask = new DistantLODLoaderTask((IO_TASK_PRIORITY)DistantLODDataPriorityMap[aePriority], this, pcelldata);
     }
     else
         sptask = new DistantLODLoaderTask((IO_TASK_PRIORITY)DistantLODDataPriorityMap[aePriority], this, pcelldata);

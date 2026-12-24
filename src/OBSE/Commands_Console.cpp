@@ -177,30 +177,29 @@ static bool Cmd_RunScriptLine_Execute(COMMAND_ARGS)
 	return true;
 }
 
-static Bitfield<UInt32> ModDebugStates[8];
+#include <set>
+static std::set<UInt32> ModDebugStates;
 
+// <Modified from original>
 static bool Cmd_SetDebugMode_Execute(COMMAND_ARGS)
 {
 	result = 0;
 	UInt32 bEnableDebug = 0;
-	UInt32 modIndexArg = 0xFFFF;
+	UInt32 modIndexArg = PluginFormID::Invalid;
 
 	if (!ExtractArgs(PASS_EXTRACT_ARGS, &bEnableDebug, &modIndexArg))
 		return true;
 
-	UInt8 modIndex = modIndexArg;
-	if (modIndexArg == 0xFFFF)
+	UInt32 modIndex = modIndexArg;
+	if (modIndexArg == PluginFormID::Invalid)
 		modIndex = scriptObj->GetModIndex();
 
-	if (modIndex > 0 && modIndex < 0xFF)
+	if (modIndex > 0 && modIndex < PluginFormID::Created)
 	{
-		UInt8 modBit = modIndex % 32;			//which bit to toggle
-		//modIndex /= 32;
-		UInt8 bucket = modIndex / 32;			//index into bitfield array
 		if (bEnableDebug)
-			ModDebugStates[bucket].Set(1 << modBit);
+			ModDebugStates.insert(modIndex);
 		else
-			ModDebugStates[bucket].UnSet(1 << modBit);
+			ModDebugStates.erase(modIndex);
 
 		if (IsConsoleMode())
 			Console_Print("Debug statements toggled %s for mod %02X", (bEnableDebug ? "on" : "off"), modIndex);
@@ -209,29 +208,23 @@ static bool Cmd_SetDebugMode_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_DebugPrint_Execute(COMMAND_ARGS)
 {
 	result = 0;
 
-	UInt8 modIndex = scriptObj->GetModIndex();
-	UInt8 modBit = modIndex % 32;
-	modIndex /= 32;
-
-	if (ModDebugStates[modIndex].IsSet(1 << modBit))
+	if (ModDebugStates.count(scriptObj->GetModIndex()))
 		Cmd_PrintToConsole_Execute(PASS_COMMAND_ARGS);
 
 	return true;
 }
 
+// <Modified from original>
 static bool Cmd_PrintD_Execute(COMMAND_ARGS)
 {
 	result = 0;
 
-	UInt8 modIndex = scriptObj->GetModIndex();
-	UInt8 modBit = modIndex % 32;
-	modIndex /= 32;
-
-	if (ModDebugStates[modIndex].IsSet(1 << modBit))
+	if (ModDebugStates.count(scriptObj->GetModIndex()))
 	{
 		ExpressionEvaluator eval(PASS_COMMAND_ARGS);
 		if (eval.ExtractArgs() && eval.Arg(0) && eval.Arg(0)->CanConvertTo(kTokenType_String))

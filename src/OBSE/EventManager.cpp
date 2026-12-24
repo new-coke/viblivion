@@ -733,7 +733,7 @@ bool DispatchUserDefinedEvent (const char* eventName, Script* sender, UInt32 arg
 
 	// get or create args array
 	if (argsArrayId == 0) //Still should be avoided to be deleted. 
-		argsArrayId = g_ArrayMap.Create (kDataType_String, false, sender ?  sender->GetModIndex () : 0xFF);
+		argsArrayId = g_ArrayMap.Create (kDataType_String, false, sender ? sender->GetModIndex() : PluginFormID::Created);
 	else if (!g_ArrayMap.Exists (argsArrayId) || g_ArrayMap.GetKeyType (argsArrayId) != kDataType_String)
 		return false;
 
