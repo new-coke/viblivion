@@ -231,12 +231,31 @@ void DialogMenu::DoIdle()
     TESGameSoundHandle* phandle = (TESGameSoundHandle*)pSpeaker->GetCurrentAIProcess()->GetSoundHandle(ACTOR_SOUND_HANDLE_VOICE);
 #endif
     Interface::enumMenus etop = Interface::GetTopMenuID();
+#ifdef VIBLIVION
+    // PersuasionMenu ticks UpdateActorInDialogue itself; do not pause its voice lines here, only resume on return from PauseMenu.
+    if (etop == Interface::ePersuasionMenu && iZooming >= 0)
+    {
+        if (phandle && g_bDialogVoicePaused)
+        {
+            phandle->Play(false);
+            g_bDialogVoicePaused = false;
+        }
+        return;
+    }
+#endif
     if (etop != 0x3F1 && etop != 0x3F0 && etop != 0x40D && etop != 0x404 && etop != 0x40B && etop != 0x419 && iZooming >= 0)
     {
         if (phandle && !g_bDialogVoicePaused)
         {
+#ifdef VIBLIVION
+            bool bWasPlaying = phandle->IsPlaying();
+            phandle->Pause();
+            if (bWasPlaying)
+                g_bDialogVoicePaused = true;
+#else
             phandle->Pause();
             g_bDialogVoicePaused = true;
+#endif
         }
         return;
     }
@@ -580,6 +599,9 @@ void DialogMenu::DoClick(SInt32 aiID, Tile* apTarget)
 // FUNCTION PC1.2.1 0x0059E580 XB1.2.1 0x82305388 PC1.2 0x0059E430 PC1.1 0x00590F50 PC1.0 0x00591150 XB1.0 ?.
 DialogMenu::~DialogMenu()
 {
+#ifdef VIBLIVION
+    g_bDialogVoicePaused = false;
+#endif
     if (appMain && !appMain->bQuitGame && !appMain->GameReset())
     {
         Main::spWorldRoot->SetCameraFOV(SceneGraph::fDefaultFOV.uValue.f, false);

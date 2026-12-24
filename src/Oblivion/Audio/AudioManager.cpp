@@ -39,6 +39,8 @@
 #include "Port/Platform.h"
 #ifdef VIBLIVION
 #include "FpsUnlock.h"
+// Explicit handle pause (AudioManager::Pause); kept separate from 0x200 so UnMute/UnMuteAllLoops do not auto-resume it.
+#define TESGAMESOUND_PAUSED_FLAG 0x10000
 #endif
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/ArrowProjectile.h"
@@ -227,7 +229,12 @@ HRESULT AudioManager::Stop(UInt32 aiID)
     {
 		TESGameSound* snd = GetTESGameSoundByID(aiID);
         if (snd)
+        {
+#ifdef VIBLIVION
+            snd->uiSoundType &= ~TESGAMESOUND_PAUSED_FLAG;
+#endif
             snd->Stop();
+        }
     }
     return 0;
 }
@@ -1509,6 +1516,9 @@ void AudioManager::VolumeChanged()
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x006AB850 XB1.2.1 ? PC1.2 0x006AB210 PC1.1 0x00694770 PC1.0 0x006944E0 XB1.0 ?.
+#ifdef VIBLIVION
+#include "TESShared/BSTimer.h"
+#endif
 #ifndef XENON
 HRESULT AudioManager::Pause(UInt32 aiID)
 {
@@ -1516,7 +1526,27 @@ HRESULT AudioManager::Pause(UInt32 aiID)
     {
         TESGameSound* snd = GetTESGameSoundByID(aiID);
         if (snd)
+        {
+#ifdef VIBLIVION
+            if (snd->IsPlaying())
+            {
+                snd->uiSoundType |= TESGAMESOUND_PAUSED_FLAG;
+            }
+            else if (pMessages)
+            {
+                for (NiTListItem<SoundMessage*>* pItem = pMessages->GetHeadPos(); pItem; pItem = pItem->m_pkNext)
+                {
+                    SoundMessage* pMsg = pItem->m_element;
+                    if (pMsg && pMsg->msg == PLAY_AFTER && (UInt32)pMsg->iID == aiID && pMsg->iData > 0)
+                    {
+                        SInt32 iRem = pMsg->iData - (SInt32)appTimer.GetTime();
+                        pMsg->iData = iRem > 1 ? -iRem : -1;
+                    }
+                }
+            }
+#endif
             snd->Pause();
+        }
     }
     return 0;
 }
@@ -1769,6 +1799,9 @@ HRESULT AudioManager::Play(UInt32 aiID, SInt32 aiPlayFlags)
         float distance = NiSqrt(kDiff.x * kDiff.x + kDiff.y * kDiff.y + kDiff.z * kDiff.z);
         snd->SetSilent(distance > (float)snd->GetMaxDist());
     }
+#ifdef VIBLIVION
+    snd->uiSoundType &= ~TESGAMESOUND_PAUSED_FLAG;
+#endif
     snd->Play(aiPlayFlags);
     return 0;
 }
@@ -2934,6 +2967,9 @@ HRESULT AudioManager::Play(UInt32 aiID, bool bLoopPlayback)
         NiPoint3 kDiff = kPos - vListenerPosition;
         snd->SetSilent(NiSqrt(kDiff.x * kDiff.x + kDiff.y * kDiff.y + kDiff.z * kDiff.z) > snd->GetMaxDist());
     }
+#ifdef VIBLIVION
+    snd->uiSoundType &= ~TESGAMESOUND_PAUSED_FLAG;
+#endif
     if (!(snd->GetSoundType() & 0x10) && !bLoopPlayback)
         snd->Play(false);
     else
@@ -3780,7 +3816,13 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
         while (mapIt)
         {
             pSoundList->GetNext(mapIt, ikey, ptesSound);
+#ifdef VIBLIVION
+            // Do not reap sounds that are muted/queued (0x200) or explicitly paused (TESGAMESOUND_PAUSED_FLAG).
+            if ((ptesSound->GetSoundType() & 0x100) && (ptesSound->GetSoundType() & 0x21) && !ptesSound->IsPlaying()
+                && !(ptesSound->GetSoundType() & (0x200 | TESGAMESOUND_PAUSED_FLAG)))
+#else
             if ((ptesSound->GetSoundType() & 0x100) && (ptesSound->GetSoundType() & 0x21) && !ptesSound->IsPlaying())
+#endif
             {
                 pKillList->AddHead(ikey);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -3907,7 +3949,11 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
                             pSnd->SetVolume(0.0f);
                         pSnd->SetFrequency((float)(pSnd->GetFrequency() - *AudioManager::fUnderwaterFrequencyDelta.GetFloatPtr()));
                     }
+#ifdef VIBLIVION
+                    pSnd->uiSoundType &= ~(0x200 | TESGAMESOUND_PAUSED_FLAG);
+#else
                     pSnd->uiSoundType &= ~0x200;
+#endif
                     if (pSnd->GetSoundType() & 0x10)
                         pSnd->Play(true);
                     else
@@ -4120,7 +4166,12 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
             ptesSound->uiSoundType |= 0x100;
             ptesSound->Stop();
         }
+#ifdef VIBLIVION
+        if ((ptesSound->GetSoundType() & 0x100) && !ptesSound->IsPlaying()
+            && !(ptesSound->GetSoundType() & (0x200 | TESGAMESOUND_PAUSED_FLAG)))
+#else
         if ((ptesSound->GetSoundType() & 0x100) && !ptesSound->IsPlaying() && !(ptesSound->GetSoundType() & 0x200))
+#endif
         {
             pKillList->AddHead(ikey);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
