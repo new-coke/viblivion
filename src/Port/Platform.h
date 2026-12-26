@@ -3,6 +3,13 @@
 #ifndef PORT_PLATFORM_H
 #define PORT_PLATFORM_H
 
+#include "Types.h"
+#include <stdio.h>      // FILE: the read helpers below return it
+#include <sys/stat.h>   // struct _stat: without the platform's own, the declarations below declare a port::_stat
+#ifdef _WIN32
+#include <io.h>         // _access for the same helpers
+#endif
+
 namespace port
 {
     // Let the window thread queue events while the main loop is suspended during loading or intro movies.
@@ -11,6 +18,64 @@ namespace port
     void PumpLoadWindowEvents();
 #else
     inline void PumpLoadWindowEvents() {}
+#endif
+
+#ifdef VIBLIVION
+    // The mod folder overlay, gated as its call sites are. FilesPosix.cpp lists the folders on POSIX; Windows has no
+    // overlay listing yet (#147), so its inline bodies answer "no layers" and reads keep the plain path, which is the
+    // same answer the game code's retail #else branch gives.
+#ifdef _WIN32
+    inline void SetModList(const char*) {}
+    inline bool IsModLayerFile(const char*) { return false; }
+    inline bool HasModLayers() { return false; }
+#else
+    // Reads the [Mods] Mod= lines of an INI file, each naming one mod folder: the last one overrides the
+    // earlier ones and all of them, and loose Data files, override the archive files. Call after the INI is read.
+    void SetModList(const char* apIniPath);
+    // Whether a file the game asks for exists in one of those folders.
+    bool IsModLayerFile(const char* apPath);
+    // Whether any folder is listed at all. The places that skip loose-file lookup when bInvalidateOlderFiles is off
+    // ask this first: a listed folder overrides the archives whatever that INI value says.
+    bool HasModLayers();
+#endif
+#endif
+
+#ifdef VIBLIVION
+    // Whether a name already says where it lives: a leading separator, a UNC pair, or a volume label ("C:",
+    // "sdmc:"). A caller that looks below Data has to leave such a name as it is. FilesPosix.cpp answers with the
+    // rule it resolves paths by; on Windows this is the shell's own.
+#ifdef _WIN32
+    inline bool IsAbsolutePath(const char* apPath)
+    {
+        return apPath && (apPath[0] == '\\' || apPath[0] == '/' || (apPath[0] && apPath[1] == ':'));
+    }
+#else
+    bool IsAbsolutePath(const char* apPath);
+#endif
+#endif
+
+#ifndef _WIN32
+    // POSIX only for now: nothing outside FilesPosix.cpp calls these list helpers yet.
+    // The path of a list file beside the Oblivion.ini SetModList was given; false when there is no such file.
+    bool UserFilePath(const char* apName, char* acPath, UInt32 auiSize);
+    // One section of such a file, in line order, as a double null terminated list: the values of its apKey lines,
+    // or, with no key, its lines that are not assignments. Returns the bytes written, zero when nothing is listed.
+    UInt32 ReadUserList(const char* apSection, const char* apKey, char* acOut, UInt32 auiSize, const char* apPath);
+#endif
+
+#ifdef VIBLIVION
+    // Read-only file operations that use the mod overlay on every build. Writes keep the plain path.
+    // Where there is no overlay to redirect a read to (Windows until #147) these are the plain calls the game code's
+    // retail #else branch makes, so reads are unchanged.
+#ifdef _WIN32
+    inline FILE* OpenReadFile(const char* apPath, const char* apMode) { return fopen(apPath, apMode); }
+    inline int AccessReadFile(const char* apPath, int aiMode) { return _access(apPath, aiMode); }
+    inline int StatReadFile(const char* apPath, struct _stat* apStat) { return _stat(apPath, apStat); }
+#else
+    FILE* OpenReadFile(const char* apPath, const char* apMode);
+    int AccessReadFile(const char* apPath, int aiMode);
+    int StatReadFile(const char* apPath, struct _stat* apStat);
+#endif
 #endif
 }
 
