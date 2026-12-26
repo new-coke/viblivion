@@ -38,6 +38,9 @@
 #endif
 #include "Port/Platform.h"
 #ifdef VIBLIVION
+#include "Port/FindOverlay.h"
+#endif
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #endif
 #include "Oblivion/AI/Actor.h"
@@ -258,8 +261,15 @@ bool AudioManager::PickRandomFilename(char* apPath)
     char acPattern[260];
     strcpy(acPattern, apPath);
     strcat(acPattern, "*.wav");
+#ifdef VIBLIVION
+    // With mod folders the loose and layered listing has to be built whatever bInvalidateOlderFiles says, so that a
+    // listed folder's sound can be picked. Without layers the retail early return stands.
+    if (!ArchiveManager::bInvalidateOlderFiles.uValue.b && !port::HasModLayers())
+        return ArchiveManager::GetRandomFileNameForDirectory(acPattern, apPath, ARCHIVE_TYPE_SOUNDS);
+#else
     if (!ArchiveManager::bInvalidateOlderFiles.uValue.b)
         return ArchiveManager::GetRandomFileNameForDirectory(acPattern, apPath, ARCHIVE_TYPE_SOUNDS);
+#endif
 #ifdef VIBLIVION
     // The list as first built this session: each build opened the loose directory on the SD (6-9 ms on Switch).
     if (FpsUnlock::bOptSndPf)
@@ -2190,29 +2200,56 @@ bool AudioManager::GetMediaFileName(char* apOut, UInt16 ausType)
     }
     sprintf(apOut, "%s*.mp3", acDir);
     _WIN32_FIND_DATAA kData;
+#ifdef VIBLIVION
+    // Music in a mod folder joins the pool the random pick draws from.
+    HANDLE hFind = port::FindFirstFileModA(apOut, &kData);
+#else
     HANDLE hFind = FindFirstFileA(apOut, &kData);
+#endif
     if (hFind != INVALID_HANDLE_VALUE)
     {
         SInt32 iCount = 1;
+#ifdef VIBLIVION
+        while (port::FindNextFileModA(hFind, &kData))
+            ++iCount;
+        port::FindCloseMod(hFind);
+#else
         while (FindNextFileA(hFind, &kData))
             ++iCount;
         FindClose(hFind);
+#endif
         if (iCount)
         {
             SInt32 iPick = Random() % iCount;
+#ifdef VIBLIVION
+            hFind = port::FindFirstFileModA(apOut, &kData);
+#else
             hFind = FindFirstFileA(apOut, &kData);
+#endif
             if (hFind != INVALID_HANDLE_VALUE)
             {
                 while (iPick)
                 {
                     --iPick;
+#ifdef VIBLIVION
+                    if (!port::FindNextFileModA(hFind, &kData))
+                    {
+                        port::FindCloseMod(hFind);
+                        return false;
+                    }
+#else
                     if (!FindNextFileA(hFind, &kData))
                     {
                         FindClose(hFind);
                         return false;
                     }
+#endif
                 }
+#ifdef VIBLIVION
+                port::FindCloseMod(hFind);
+#else
                 FindClose(hFind);
+#endif
                 strcpy(apOut, acDir);
                 strcat(apOut, kData.cFileName);
                 return true;
@@ -3313,7 +3350,11 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
         if (!GetMediaFileName(filename, aiMusicType))
             return false;
     }
+#ifdef VIBLIVION
+    if (port::AccessReadFile(filename, 0) == -1)
+#else
     if (_access(filename, 0) == -1)
+#endif
         return false;
     if (iMediaType != 8 && !strcmp(mediaFilename, filename))
         return false;

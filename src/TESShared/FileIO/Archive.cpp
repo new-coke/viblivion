@@ -1,5 +1,9 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/Archive.cpp).
 // Both diagnostic pushes reference the same pooled string.
+#ifdef VIBLIVION
+#include "Port/FindOverlay.h"
+#include "Port/Platform.h"
+#endif
 #include "BSShared/BSArchive.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
 #include "Gamebryo2.0/CORELIBS/NiCollision/NiBoundingVolume.h"
@@ -33,6 +37,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "TESShared/FileIO/Archive.h"
+#include "TESShared/FileIO/FileFinder.h"
 #include "TESShared/RegionSystem/TESRegion.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TESModel.h"
@@ -283,15 +288,17 @@ ArchiveFile* Archive::GetFileByFileEntry(BSFileEntry* apFileEntry, UInt32 aiBuff
     return result;
 }
 
-#ifdef VIBLIVION
-int LooseFileExists(const char* apPath);  // FileFinder.cpp
-#endif
-
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0042C1D0 XB1.2.1 0x82144CB8 PC1.2 0x0042BF70 PC1.1 0x0042A690 PC1.0 0x0042A7E0 XB1.0 ?.
 bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
 {
+#ifdef VIBLIVION
+    // Mod folders override the archives whatever bInvalidateOlderFiles says, so the check has to run when the game
+    // has layers even if loose file time stamps are switched off. Without layers the retail rule stands.
+    if ((ArchiveManager::bInvalidateOlderFiles.uValue.b || port::HasModLayers()) && !apFile->GetCheckedFileFlag())
+#else
     if (ArchiveManager::bInvalidateOlderFiles.uValue.b && !apFile->GetCheckedFileFlag())
+#endif
     {
         if (apFileName)
         {
@@ -302,14 +309,20 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
             struct _stat stats;
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
             time_t archiveTime = ArchiveFileTime;
-            if (_stat(pfilename, &stats) != -1 &&
-                stats.st_mtime > archiveTime)
+#ifdef VIBLIVION
+            if (port::StatReadFile(pfilename, &stats) != -1 && stats.st_mtime > archiveTime)
+#else
+            if (_stat(pfilename, &stats) != -1 && stats.st_mtime > archiveTime)
+#endif
 #else
             LARGE_INTEGER archiveTime;
             archiveTime.QuadPart = ArchiveFileTime;
 #ifdef VIBLIVION
-            if (LooseFileExists(pfilename) && _stat(pfilename, &stats) != -1 &&
-                stats.st_mtime > archiveTime.QuadPart)
+            // A file in a mod folder replaces the archive entry whatever its time stamp is (including mod-only
+            // files not present in Data). IsModLayerFile is cached; avoid stat when no loose/mod candidate exists.
+            const bool bLayered = port::IsModLayerFile(pfilename);
+            const bool bLoose = LooseFileExists(pfilename);
+            if (bLayered || (bLoose && port::StatReadFile(pfilename, &stats) != -1 && stats.st_mtime > archiveTime.QuadPart))
 #else
             if (_stat(pfilename, &stats) != -1 &&
                 stats.st_mtime > archiveTime.QuadPart)
@@ -319,8 +332,15 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
                 apFile->iOffset &= 0x80000000;
                 return true;
             }
+#ifdef VIBLIVION
+            // A lookup by hash alone (apFileName = 0, from the plugin loads) checks nothing, so it must not mark
+            // the entry checked: the later lookup that knows the name is the one that can lose a mod folder file.
+            apFile->SetCheckedFileFlag(true);
+        }
+#else
         }
         apFile->SetCheckedFileFlag(true);
+#endif
     }
     return false;
 }
@@ -696,7 +716,13 @@ bool ArchiveManager::OpenMasterArchives()
             strcpy(pPlugArchivePath, "Data\\");
             strcat(pPlugArchivePath, pPlugName);
             struct _finddata64i32_t findData;
+#ifdef VIBLIVION
+            // An archive may ship inside a mod folder next to the plugin it belongs to, and the port closes the
+            // search handle the retail loop was leaving open.
+            intptr_t hFile = port::FindFirstFileModI64(pPlugArchivePath, &findData);
+#else
             intptr_t hFile = _findfirst64i32(pPlugArchivePath, &findData);
+#endif
             if (hFile == -1)
                 continue;
             do
@@ -706,7 +732,12 @@ bool ArchiveManager::OpenMasterArchives()
                 strcat(pstring, ", ");
                 strcat(pstring, findData.name);
             }
+#ifdef VIBLIVION
+            while (port::FindNextFileModI64(hFile, &findData) == 0);
+            port::FindCloseModI64(hFile);
+#else
             while (_findnext64i32(hFile, &findData) == 0);
+#endif
 #endif
         }
     }
@@ -1657,7 +1688,11 @@ Archive::Archive(char* apArchiveName, UInt32 aiBufferSize, bool abSecondaryArchi
     }
 
     struct _stat stats;
+#ifdef VIBLIVION
+    if (port::StatReadFile(pFileName, &stats) == -1)
+#else
     if (_stat(pFileName, &stats) == -1)
+#endif
         Warning("Could not find Archive %s to get filetime.", this->pFileName);
     ArchiveFileTime = stats.st_mtime;
 
@@ -1988,7 +2023,11 @@ UInt32 Archive::FindNewerAndInvalidate()
             char pdirectoryName[260];
             strcpy(pdirectoryName, "Data\\");
             strcat(pdirectoryName, GetDirectoryString(i));
+#ifdef VIBLIVION
+            if (port::AccessReadFile(pdirectoryName, 0) == -1)
+#else
             if (_access(pdirectoryName, 0) == -1)
+#endif
                 continue;
 
             for (UInt32 k = 0; k < pdirectory.iFiles;
@@ -2027,7 +2066,11 @@ UInt32 Archive::FindNewerAndInvalidate()
             "doesn't have directory or file strings.  This is going to be "
             "really really slow.");
         WIN32_FIND_DATAA findData;
+#ifdef VIBLIVION
+        HANDLE handle = port::FindFirstFileModA(pFileName, &findData);
+#else
         HANDLE handle = FindFirstFileA(pFileName, &findData);
+#endif
         if (handle == INVALID_HANDLE_VALUE)
         {
             Warning("Could not find Archive %s to get file time.",
@@ -2035,13 +2078,34 @@ UInt32 Archive::FindNewerAndInvalidate()
         }
         else
         {
+#ifdef VIBLIVION
+            port::FindCloseMod(handle);
+#else
             FindClose(handle);
+#endif
+            // Only an archive that answered the find has a file time to compare against; on the branch above the
+            // walker would be handed an uninitialized one.
+            InvalidateOlderFilesByPath(sLocalMasterPath.uValue.str, "",
+                &findData.ftLastWriteTime);
         }
-        InvalidateOlderFilesByPath(sLocalMasterPath.uValue.str, "",
-            &findData.ftLastWriteTime);
     }
     return inumInvalidated;
 }
+
+#ifdef VIBLIVION
+// Whether a name in the walk below comes from a mod folder. Such a file replaces the archive's copy whatever its
+// time stamp: the listing the walk runs on already hides the game's own copy of a name a mod supplies.
+static bool FileInModLayer(const char* apBasePath, const char* apPath, const char* apName)
+{
+    if (!port::HasModLayers())
+        return false;
+    char preload[260];
+    strcpy(preload, apBasePath);
+    strcat(preload, apPath);
+    strcat(preload, apName);
+    return port::IsModLayerFile(preload);
+}
+#endif
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0042D2A0 XB1.2.1 0x82144890 PC1.2 0x0042D040 PC1.1 0x0042BB20 PC1.0 0x0042BB90 XB1.0 ?.
@@ -2055,7 +2119,11 @@ UInt32 Archive::InvalidateOlderFilesByPath(const char* apBasePath,
     strcat(ppath, "*.*");
 
     WIN32_FIND_DATAA findData;
+#ifdef VIBLIVION
+    HANDLE handle = port::FindFirstFileModA(ppath, &findData);
+#else
     HANDLE handle = FindFirstFileA(ppath, &findData);
+#endif
     if (handle == INVALID_HANDLE_VALUE)
         return 0;
 
@@ -2082,15 +2150,25 @@ UInt32 Archive::InvalidateOlderFilesByPath(const char* apBasePath,
                 ppath, apArchiveTime);
         }
         else if (bdirectoryFound &&
+#ifdef VIBLIVION
+            (FileInModLayer(apBasePath, apPath, findData.cFileName) ||
+                CompareFileTime(&findData.ftLastWriteTime, apArchiveTime) > 0))
+#else
             CompareFileTime(&findData.ftLastWriteTime, apArchiveTime) > 0)
+#endif
         {
             BSHash filenameHash(findData.cFileName, BSHash::HASH_FILENAME);
             if (InvalidateFile(idirectoryIndex, filenameHash, 0))
                 ++bcontinue;
         }
     }
+#ifdef VIBLIVION
+    while (port::FindNextFileModA(handle, &findData));
+    port::FindCloseMod(handle);
+#else
     while (FindNextFileA(handle, &findData));
     FindClose(handle);
+#endif
     return bcontinue;
 }
 
