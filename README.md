@@ -48,6 +48,88 @@ prefix of a Steam install. Elsewhere they go in the game folder. A folder an ear
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and VIBLIVION_USER_DIR
 overrides all of these.
 
+The port's own start-up reports (the mod list, the archive list, the load order) go to the debugger on Windows and to
+stderr elsewhere. VIBLIVION_PORT_LOG=1 also appends them to PortLog.txt in the folder the game runs from; the
+variable can name another file instead, and 0 leaves the file out.
+
+## Mods
+
+On Linux, macOS, Windows and Switch every mod gets a folder of its own holding the game's folders (Meshes, Textures,
+Sound, plugins as well). They go in a Mods folder next to Data; VIBLIVION_MODS points somewhere else instead. The mod
+list picks the ones to load, one per line, in load order. It lives in a Modlist.ini next to Oblivion.ini, or in
+Oblivion.ini itself while no Modlist.ini is there:
+
+```ini
+[Mods]
+; one line per mod folder, later lines override earlier ones
+Mod=my first mod
+Mod=/home/me/mods/unfinished quest
+```
+
+Names without a slash are subfolders of that Mods folder; paths with a slash are relative to it unless they are
+absolute (a drive or UNC path on Windows, / on POSIX, sdmc:/ on Switch, or ~/ for the home folder). A mod that is not
+listed loads nothing, so uninstalling is deleting its folder and toggling is putting a ';' or a '#' in front of its
+line. An empty Modlist.ini loads no mod even when Oblivion.ini names some. A listed mod folder wins over the game's own
+loose files and over the .bsa archives, and it stays read-only: saves and INI files still go where they went before.
+Reordering or adding a mod folder takes effect on the next start.
+
+A mod folder also answers a search that asks for several files at once, the way the engine looks up a wildcard texture,
+a sound folder or a plugin. Its files join the listing and a name it supplies hides the same name below Data, so a mod
+adding to a random sound or a loose mesh folder works without touching the game's files.
+
+| | Windows | Linux | macOS | Switch |
+| --- | --- | --- | --- | --- |
+| Mod folders over Data, for reads and listings | yes | yes | yes | yes |
+| Modlist.ini, Loadorder.ini, Archives.ini | yes | yes | yes | yes |
+| Absolute path in a mod line | C:\... or \\server\share | /... | /... | /... or sdmc:/... |
+| Writes ever going into a mod folder | no | no | no | no |
+
+Two further files sit next to Oblivion.ini, read once at startup and never written.
+
+A Loadorder.ini replaces Plugins.txt. That file only switches plugins on - the game sorts them by hand, so the order of
+its lines was never used. Here the order is the one on the page, top line loads first, and a plugin that is not listed
+stays off:
+
+```ini
+[ESM]
+; masters
+Oblivion.esm
+[ESP]
+; plugins, top line loads first
+Unofficial Oblivion Patch.esp
+Order of Spellcraft - Legacy of Blue Sea.esp
+```
+
+Only a page that names a plugin replaces Plugins.txt. When both sections are empty the file is ignored and Plugins.txt
+stays in charge, which the port reports, so the plugins and their archives always come from the same page.
+
+A master stays ahead of the plugins that use it whatever the page says, and a listed name with no file behind it is
+reported and skipped. Oblivion.esm is loaded first of the listed files: the player and the form it is built from are
+read back from the IDs of that file, so a page starting with another master still loads Oblivion.esm before it, and
+leaving it out is reported. If a listed file needs a master that is missing or not listed, that file is disabled with a
+warning; an unlisted master is never switched on automatically. A dependency cycle names every file in it, and those
+files stay in the plugin list, unchecked.
+
+These load order lines are warnings, and a warning is dropped unless Oblivion.ini asks for it: [General]
+bLogWarnings=1 writes each distinct one to Warnings.txt.
+
+An Archives.ini replaces the [Archive] sArchiveList setting, one archive per line, where the last line is the one whose
+files win. The one exception is the master type slot of an archive type: that belongs to the first line declaring the
+type, so the vanilla archives keep serving the data the streaming paths read a type from:
+
+```ini
+[BSA]
+; one archive per line, a later line wins a file two archives hold, an earlier line owns the type it declares
+Oblivion - Meshes.bsa
+my first mod - Textures.bsa
+```
+
+A name is read from Data or from the root of a mod folder that the mod list switches on, never from the mods root
+itself. A line that reaches neither, or a file that does not open as an archive, is reported at start-up and dropped.
+
+The archives named after the loaded plugins are still found on their own and are searched after these ones. They take a
+type slot only if no listed archive wants it.
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

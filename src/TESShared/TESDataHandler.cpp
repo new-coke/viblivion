@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDataHandler.cpp).
 #include "Port/Platform.h"
+#ifdef VIBLIVION
+#include "Port/FindOverlay.h"
+#endif
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -469,6 +472,9 @@ TESDataHandler::TESDataHandler()
     bClearingData = false;
     bHasDesiredFiles = 1;
     memset(pFileIndex, 0, sizeof(pFileIndex));
+#ifdef VIBLIVION
+    pLoadOrder = NULL;
+#endif
     pObjectList = new TESObjectList(1);
     pRegionList = new TESRegionList(true);
     pBarterContainer = 0;
@@ -736,6 +742,8 @@ TESDataHandler::~TESDataHandler()
     delete pIdleManager;
     pIdleManager = 0;
 #ifdef VIBLIVION
+    delete[] pLoadOrder;
+    pLoadOrder = NULL;
     TESForm::ScopedAllFormsLock kAllFormsLock;
 #endif
     TESForm::allForms.RemoveAll();
@@ -925,7 +933,12 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
             lstrcatA(acSearch, "*.esp");
             break;
         }
+#ifdef VIBLIVION
+        // Plugins a mod folder supplies are listed with the ones in Data; the read resolves through the overlay.
+        HANDLE hFind = port::FindFirstFileModA(acSearch, &kFind);
+#else
         HANDLE hFind = FindFirstFileA(acSearch, &kFind);
+#endif
         if (hFind == INVALID_HANDLE_VALUE)
             continue;
         do
@@ -998,8 +1011,13 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
                     GetFileList()->Append(pNew);
             }
         }
+#ifdef VIBLIVION
+        while (port::FindNextFileModA(hFind, &kFind));
+        port::FindCloseMod(hFind);
+#else
         while (FindNextFileA(hFind, &kFind));
         FindClose(hFind);
+#endif
     }
     BSSimpleList<TESFile*>* pPrevNode = 0;
     BSSimpleList<TESFile*>* pCheck = GetFileList();
@@ -1008,7 +1026,11 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         TESFile* pfile = pCheck->m_item;
         lstrcpyA(acSearch, pfile->m_Path);
         lstrcatA(acSearch, pfile->GetFilename());
+#ifdef VIBLIVION
+        HANDLE hFind = port::FindFirstFileModA(acSearch, &kFind);
+#else
         HANDLE hFind = FindFirstFileA(acSearch, &kFind);
+#endif
         if (hFind == INVALID_HANDLE_VALUE)
         {
             if (!pCheck->GetNext() && pPrevNode)
@@ -1024,7 +1046,11 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         {
             pPrevNode = pCheck;
             pCheck = pCheck->m_pkNext;
+#ifdef VIBLIVION
+            port::FindCloseMod(hFind);
+#else
             FindClose(hFind);
+#endif
         }
     }
     for (BSSimpleList<TESFile*>* pNode = GetFileList(); pNode && !pNode->IsEmpty();)
@@ -1056,6 +1082,260 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
     return true;
 }
 
+#ifdef VIBLIVION
+#include <string>
+#include <vector>
+
+// Keys already warned about by ApplyLoadOrder(); kept at file scope (not function-local) to avoid
+// /Zc:threadSafeInit- guarded-static issues.
+static std::vector<std::string> s_akLoadOrderWarned;
+
+// The plugin names of a Loadorder.ini, one after the other, ended by two zeros. Kept because the game scans its
+// folders again when it reloads, and that scan orders the files by time stamp: every compile reapplies this list.
+// Name src: inferred.
+void TESDataHandler::SetLoadOrder(const char* apNames, UInt32 aiSize)
+{
+    if (!apNames || !aiSize)
+        return;
+    delete[] pLoadOrder;
+    pLoadOrder = new char[aiSize + 1];
+    memcpy(pLoadOrder, apNames, aiSize);
+    pLoadOrder[aiSize] = 0;
+    // Applied by CompileFiles(), which runs after the file list is scanned and on every reload.
+}
+
+// Loadorder.ini is authoritative: only the files it names are enabled, and their order is the compile order.
+// Master dependencies are a hard constraint, so a listed master is moved ahead of a dependent even when the list
+// had them the other way round. A dependency that is missing or not listed is warned and disables the dependent;
+// it is never silently enabled. Files not named by the list stay in the list for master resolution but unchecked.
+// The nodes belong to the list; the items are never freed here. Name src: inferred.
+void TESDataHandler::ApplyLoadOrder()
+{
+    if (!pLoadOrder)
+        return;
+
+    // The names are resolved again every time: a rebuild of the file list makes new TESFile objects.
+    std::vector<TESFile*> akOrder;
+    for (char* pName = pLoadOrder; *pName && akOrder.size() < 0x100; pName += strlen(pName) + 1)
+    {
+        TESFile* pFile = GetListFile(pName);
+        if (!pFile)
+            continue;
+        bool bDuplicate = false;
+        for (std::vector<TESFile*>::const_iterator it = akOrder.begin(); it != akOrder.end(); ++it)
+            if (*it == pFile)
+            {
+                bDuplicate = true;
+                break;
+            }
+        if (!bDuplicate)
+            akOrder.push_back(pFile);
+    }
+    const UInt32 uiCount = (UInt32)akOrder.size();
+
+    // Current files, kept for the unlisted tail. Everything is disabled first so an old check state cannot leak.
+    std::vector<TESFile*> akFiles;
+    for (BSSimpleList<TESFile*>* pNode = &listFiles; pNode && pNode->m_item; pNode = pNode->m_pkNext)
+    {
+        akFiles.push_back(pNode->m_item);
+        pNode->m_item->SetChecked(false);
+    }
+    for (UInt32 i = 0; i < uiCount; i++)
+        akOrder[i]->SetChecked(true);
+
+    // Find a listed file by its file name. Master headers name plugins, not list positions.
+    struct ListedIndex
+    {
+        static UInt32 Find(const std::vector<TESFile*>& akFiles, const char* apName)
+        {
+            if (!apName || !*apName)
+                return 0xFFFFFFFF;
+            for (UInt32 i = 0; i < akFiles.size(); i++)
+            {
+                const char* pName = akFiles[i]->GetFilename();
+                if (pName && !_stricmp(pName, apName))
+                    return i;
+            }
+            return 0xFFFFFFFF;
+        }
+    };
+
+    // Reports one line per key and remembers the keys between calls: ApplyLoadOrder runs again on every compile,
+    // so a warning that repeats each time buries the one the user has to act on.
+    struct WarnOnce
+    {
+        static bool Test(std::vector<std::string>& akWarned, const std::string& akKey)
+        {
+            for (std::vector<std::string>::const_iterator it = akWarned.begin(); it != akWarned.end(); ++it)
+                if (*it == akKey)
+                    return false;
+            akWarned.push_back(akKey);
+            return true;
+        }
+    };
+
+    std::vector<std::vector<UInt32> > akDeps(uiCount);
+    std::vector<bool> abDisabled(uiCount, false);
+    // The keys outlive the call (file-scope store, no function-local guarded static).
+    for (UInt32 i = 0; i < uiCount; i++)
+    {
+        TESFile* pFile = akOrder[i];
+        UInt32 uiMasters = pFile->GetMasterCount();
+        for (UInt32 m = 0; m < uiMasters; m++)
+        {
+            const char* pName = pFile->GetIndexName(m + 1);
+            if (!pName || !*pName || !_stricmp(pName, pFile->GetFilename() ? pFile->GetFilename() : ""))
+                continue;
+            UInt32 uiDep = ListedIndex::Find(akOrder, pName);
+            if (uiDep != 0xFFFFFFFF)
+            {
+                if (uiDep != i)
+                    akDeps[i].push_back(uiDep);
+                continue;
+            }
+
+            // GetIndexFile resolves against the whole file list, including files the list did not enable.
+            TESFile* pMaster = pFile->GetIndexFile(m + 1);
+            std::string kKey = std::string(pFile->GetFilename() ? pFile->GetFilename() : "<unknown>");
+            kKey += "|";
+            kKey += pName;
+            if (WarnOnce::Test(s_akLoadOrderWarned, kKey))
+            {
+                if (pMaster)
+                    Warning("loadorder: %s needs master %s, which Loadorder.ini does not enable; disabling %s",
+                        pFile->GetFilename(), pName, pFile->GetFilename());
+                else
+                    Warning("loadorder: %s needs missing master %s; disabling %s",
+                        pFile->GetFilename(), pName, pFile->GetFilename());
+            }
+            abDisabled[i] = true;
+        }
+    }
+
+    // A disabled master cannot support its dependents either; repeat until the disabled set is stable.
+    bool bChanged = true;
+    while (bChanged)
+    {
+        bChanged = false;
+        for (UInt32 i = 0; i < uiCount; i++)
+        {
+            if (abDisabled[i])
+                continue;
+            for (std::vector<UInt32>::const_iterator it = akDeps[i].begin(); it != akDeps[i].end(); ++it)
+            {
+                if (!abDisabled[*it])
+                    continue;
+                const char* pName = akOrder[*it]->GetFilename();
+                std::string kKey = std::string(akOrder[i]->GetFilename() ? akOrder[i]->GetFilename() : "<unknown>");
+                kKey += "|disabled:";
+                kKey += pName ? pName : "<unknown>";
+                if (WarnOnce::Test(s_akLoadOrderWarned, kKey))
+                {
+                    Warning("loadorder: %s needs master %s, which was disabled; disabling %s",
+                        akOrder[i]->GetFilename(), pName ? pName : "<unknown>", akOrder[i]->GetFilename());
+                }
+                abDisabled[i] = true;
+                bChanged = true;
+                break;
+            }
+        }
+    }
+
+    // Stable topological order: scan in list order, masters before plugins when both are ready. Dependencies win,
+    // so an ESM that depends on another listed ESM still follows it.
+    std::vector<bool> abPlaced(uiCount, false);
+    std::vector<TESFile*> akSorted;
+    UInt32 uiRemaining = uiCount;
+    // Oblivion.esm owns form ID slot 0: a mod's form IDs are its compile index shifted by 24, and the player form ID
+    // and the base npc are read back from that slot at startup. Placing the file before the sort keeps slot 0 for it
+    // even when the list puts another master first, which the order alone does not prevent.
+    UInt32 uiBase = ListedIndex::Find(akOrder, "Oblivion.esm");
+    if (uiBase != 0xFFFFFFFF)
+    {
+        if (!abDisabled[uiBase])
+        {
+            akSorted.push_back(akOrder[uiBase]);
+            abPlaced[uiBase] = true;
+            uiRemaining--;
+        }
+        else if (WarnOnce::Test(s_akLoadOrderWarned, "Oblivion.esm|disabled"))
+            Warning("loadorder: Oblivion.esm is disabled, so another file takes form ID slot 0");
+    }
+    else if (WarnOnce::Test(s_akLoadOrderWarned, "Oblivion.esm|listed"))
+        Warning("loadorder: Oblivion.esm is not listed, so another file takes form ID slot 0");
+    for (; uiRemaining > 0;)
+    {
+        UInt32 uiChosen = 0xFFFFFFFF;
+        for (UInt32 uiPass = 0; uiPass < 2 && uiChosen == 0xFFFFFFFF; uiPass++)
+        {
+            for (UInt32 i = 0; i < uiCount; i++)
+            {
+                if (abPlaced[i] || (bool)akOrder[i]->GetMaster() != (uiPass == 0))
+                    continue;
+                bool bReady = true;
+                for (std::vector<UInt32>::const_iterator it = akDeps[i].begin(); it != akDeps[i].end(); ++it)
+                    if (!abPlaced[*it])
+                    {
+                        bReady = false;
+                        break;
+                    }
+                if (bReady)
+                {
+                    uiChosen = i;
+                    break;
+                }
+            }
+        }
+        if (uiChosen == 0xFFFFFFFF)
+        {
+            // A cycle has no valid order. Everything still unplaced is waiting on something unplaced, so each file
+            // is named and disabled rather than only the first one.
+            for (UInt32 i = 0; i < uiCount; i++)
+            {
+                if (abPlaced[i])
+                    continue;
+                const char* pName = akOrder[i]->GetFilename();
+                std::string kKey = std::string(pName ? pName : "<unknown>");
+                kKey += "|cycle";
+                if (WarnOnce::Test(s_akLoadOrderWarned, kKey))
+                    Warning("loadorder: %s waits on a file that was not placed; disabling the files in the cycle",
+                        pName ? pName : "<unknown>");
+                abDisabled[i] = true;
+            }
+            break;
+        }
+        akSorted.push_back(akOrder[uiChosen]);
+        abPlaced[uiChosen] = true;
+        uiRemaining--;
+    }
+
+    for (UInt32 i = 0; i < uiCount; i++)
+        akOrder[i]->SetChecked(!abDisabled[i]);
+
+    listFiles.RemoveAll();
+    for (std::vector<TESFile*>::const_iterator it = akSorted.begin(); it != akSorted.end(); ++it)
+        listFiles.AddTail(*it);
+    // A file the order could not place stays in the list, unchecked: the file table owns it, master names are
+    // resolved against this list, and DeleteFileList only frees files that are still linked in it.
+    for (UInt32 i = 0; i < uiCount; i++)
+        if (!abPlaced[i])
+            listFiles.AddTail(akOrder[i]);
+    // Unlisted files stay after them for master name resolution; they are unchecked and never compiled.
+    for (std::vector<TESFile*>::const_iterator it = akFiles.begin(); it != akFiles.end(); ++it)
+    {
+        bool bListed = false;
+        for (UInt32 i = 0; i < uiCount; i++)
+            if (akOrder[i] == *it)
+            {
+                bListed = true;
+                break;
+            }
+        if (!bListed)
+            listFiles.AddTail(*it);
+    }
+}
+#endif // VIBLIVION
+
 #if OBLIVION_VERSION < OBLIVION_1_2_0214 // 1.0/1.1: no update-plugin flag
 // Name & args src: OR PDB; args: 1.0 exe (one bool).
 // FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x00449F40 PC1.0 0x0044A0D0 XB1.0 ?.
@@ -1067,6 +1347,12 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly)
 // FUNCTION PC1.2.1 0x0044F3D0 XB1.2.1 0x821683D8 PC1.2 0x0044F5B0 PC1.1 - PC1.0 - XB1.0 -.
 SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdatePluginOnly)
 {
+#endif
+#ifdef VIBLIVION
+    // The scan of the folders orders the files by time stamp, so the list order is restored here, on every compile.
+    // With Loadorder.ini this is strict: unlisted files stay unchecked and are never compiled.
+    const bool bLoadOrder = pLoadOrder != NULL;
+    ApplyLoadOrder();
 #endif
     SetSaveLoad(true);
     if (abDownloadedContentOnly || abUpdatePluginOnly)
@@ -1095,6 +1381,9 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
         pfile->GenIndexTable(GetFileList(), true);
         if (!pfile->IsFileVersionTooHigh())
         {
+#ifdef VIBLIVION
+            bool bDisabledByMaster = false;
+#endif
             UInt32 count = pfile->GetMasterCount();
             for (UInt32 index = 0; index < count; index++)
             {
@@ -1108,8 +1397,27 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
                     SetSaveLoad(false);
                     return false;
                 }
+#ifdef VIBLIVION
+                // Loadorder.ini is the enabled set. A master it does not name must not be resurrected here;
+                // the dependent cannot compile without it, so leave the dependent off as well.
+                if (bLoadOrder && !psearch->GetChecked())
+                {
+                    Warning("loadorder: %s needs master %s, which Loadorder.ini does not enable; disabling %s",
+                        pfile->GetFilename(), pfile->GetIndexName(index + 1) ? pfile->GetIndexName(index + 1) : "<unknown>",
+                        pfile->GetFilename());
+                    bDisabledByMaster = true;
+                    continue;
+                }
+#endif
                 psearch->SetChecked(true);
             }
+#ifdef VIBLIVION
+            if (bDisabledByMaster)
+            {
+                pfile->SetChecked(false);
+                continue;
+            }
+#endif
         }
         else
             pfile->SetChecked(false);

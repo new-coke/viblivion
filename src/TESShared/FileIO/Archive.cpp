@@ -1,5 +1,10 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/Archive.cpp).
 // Both diagnostic pushes reference the same pooled string.
+#ifdef VIBLIVION
+#include "Port/FindOverlay.h"
+#include "Port/Platform.h"
+#include "Port/PortLog.h"     // OpenMasterArchives reports which archive owns a master type slot
+#endif
 #include "BSShared/BSArchive.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
 #include "Gamebryo2.0/CORELIBS/NiCollision/NiBoundingVolume.h"
@@ -33,6 +38,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "TESShared/FileIO/Archive.h"
+#include "TESShared/FileIO/FileFinder.h"
 #include "TESShared/RegionSystem/TESRegion.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TESModel.h"
@@ -283,15 +289,17 @@ ArchiveFile* Archive::GetFileByFileEntry(BSFileEntry* apFileEntry, UInt32 aiBuff
     return result;
 }
 
-#ifdef VIBLIVION
-int LooseFileExists(const char* apPath);  // FileFinder.cpp
-#endif
-
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0042C1D0 XB1.2.1 0x82144CB8 PC1.2 0x0042BF70 PC1.1 0x0042A690 PC1.0 0x0042A7E0 XB1.0 ?.
 bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
 {
+#ifdef VIBLIVION
+    // Mod folders override the archives whatever bInvalidateOlderFiles says, so the check has to run when the game
+    // has layers even if loose file time stamps are switched off. Without layers the retail rule stands.
+    if ((ArchiveManager::bInvalidateOlderFiles.uValue.b || port::HasModLayers()) && !apFile->GetCheckedFileFlag())
+#else
     if (ArchiveManager::bInvalidateOlderFiles.uValue.b && !apFile->GetCheckedFileFlag())
+#endif
     {
         if (apFileName)
         {
@@ -302,14 +310,20 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
             struct _stat stats;
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
             time_t archiveTime = ArchiveFileTime;
-            if (_stat(pfilename, &stats) != -1 &&
-                stats.st_mtime > archiveTime)
+#ifdef VIBLIVION
+            if (port::StatReadFile(pfilename, &stats) != -1 && stats.st_mtime > archiveTime)
+#else
+            if (_stat(pfilename, &stats) != -1 && stats.st_mtime > archiveTime)
+#endif
 #else
             LARGE_INTEGER archiveTime;
             archiveTime.QuadPart = ArchiveFileTime;
 #ifdef VIBLIVION
-            if (LooseFileExists(pfilename) && _stat(pfilename, &stats) != -1 &&
-                stats.st_mtime > archiveTime.QuadPart)
+            // A file in a mod folder replaces the archive entry whatever its time stamp is (including mod-only
+            // files not present in Data). IsModLayerFile is cached; avoid stat when no loose/mod candidate exists.
+            const bool bLayered = port::IsModLayerFile(pfilename);
+            const bool bLoose = LooseFileExists(pfilename);
+            if (bLayered || (bLoose && port::StatReadFile(pfilename, &stats) != -1 && stats.st_mtime > archiveTime.QuadPart))
 #else
             if (_stat(pfilename, &stats) != -1 &&
                 stats.st_mtime > archiveTime.QuadPart)
@@ -319,8 +333,15 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
                 apFile->iOffset &= 0x80000000;
                 return true;
             }
+#ifdef VIBLIVION
+            // A lookup by hash alone (apFileName = 0, from the plugin loads) checks nothing, so it must not mark
+            // the entry checked: the later lookup that knows the name is the one that can lose a mod folder file.
+            apFile->SetCheckedFileFlag(true);
+        }
+#else
         }
         apFile->SetCheckedFileFlag(true);
+#endif
     }
     return false;
 }
@@ -606,6 +627,79 @@ void ArchiveManager::SetStartupFinished()
     ArchiveManager::iArchiveFileBufferSize = 0x20000;
 }
 
+#ifdef VIBLIVION
+// The master type slots in ARCHIVE_TYPE_INDEX order, for the start-up report.
+static const char* sapszMasterTypes[ARCHIVE_TYPE_INDEX_COUNT] = {
+    "meshes", "textures", "menus", "sounds", "voices", "shaders", "trees", "fonts", "misc" };
+
+// True when apList already names apName as a comma-separated token (case-insensitive), so the same archive is not
+// opened twice when two plugin wildcards overlap or when a name appears in both lists.
+static bool ArchiveListHasName(const char* apList, const char* apName)
+{
+    if (!apList || !apName || !*apName)
+        return false;
+    size_t uiName = strlen(apName);
+    const char* p = apList;
+    while (*p)
+    {
+        while (*p == ' ' || *p == '\t' || *p == ',' || *p == '\n' || *p == '\r')
+            ++p;
+        if (!*p)
+            break;
+        const char* pStart = p;
+        while (*p && *p != ',')
+            ++p;
+        const char* pEnd = p;
+        while (pEnd > pStart && (pEnd[-1] == ' ' || pEnd[-1] == '\t' || pEnd[-1] == '\n' || pEnd[-1] == '\r'))
+            --pEnd;
+        if ((size_t)(pEnd - pStart) == uiName && _strnicmp(pStart, apName, uiName) == 0)
+            return true;
+    }
+    return false;
+}
+
+// Hands an archive every master type slot it declares that nobody holds yet.
+// A slot is the only archive ArchiveManager::GetFileEntryForFile looks at, and that is how the streaming paths find
+// their data, so OpenMasterArchives gives the slots out in Archives.ini order rather than in the order the archives
+// are searched in. Claiming a free slot is final, so a line per slot says who serves it for the rest of the session.
+static void ClaimMasterTypes(Archive* apArchive, const char* apName)
+{
+    for (UInt32 type = 0; type < ARCHIVE_TYPE_INDEX_COUNT; ++type)
+    {
+        if (apArchive->CheckArchiveType((ARCHIVE_TYPE)(1 << type)) &&
+            !ArchiveManager::GetMasterArchive((ARCHIVE_TYPE_INDEX)type, false))
+        {
+            ArchiveManager::SetMasterArchive(apArchive, (ARCHIVE_TYPE_INDEX)type, false);
+            PortLog("archives: %s is the %s archive\n", apName, sapszMasterTypes[type]);
+        }
+    }
+}
+
+// The plugin names Loadorder.ini lists, from both sections: ESM first, then ESP, so that neither section hides the
+// other. One list holds them all, and the count says whether the file names anything at all.
+static UInt32 ReadLoadorderPlugins(char* apPlugins, UInt32 auiSize, const char* apOrderFile)
+{
+    UInt32 uiPlugins = 0;
+    apPlugins[0] = 0;
+    for (SInt32 iPass = 0; iPass < 2; iPass++)
+    {
+        char acSection[0x2000];
+        if (!port::ReadUserList(iPass ? "ESP" : "ESM", 0, acSection, sizeof(acSection), apOrderFile))
+            continue;
+        for (char* p = acSection; *p; p += strlen(p) + 1)
+        {
+            UInt32 uiNameLen = (UInt32)strlen(p) + 1;
+            if (uiPlugins + uiNameLen + 1 > auiSize)
+                break;
+            memcpy(apPlugins + uiPlugins, p, uiNameLen);
+            uiPlugins += uiNameLen;
+            apPlugins[uiPlugins] = 0;
+        }
+    }
+    return uiPlugins;
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0042F610 XB1.2.1 0x821415B8 PC1.2 0x0042F370 PC1.1 0x0042DDE0 PC1.0 0x0042DE90 XB1.0 ?.
 bool ArchiveManager::OpenMasterArchives()
@@ -648,28 +742,136 @@ bool ArchiveManager::OpenMasterArchives()
     SendInitFlowMessage("Loading master archives");
 #ifdef VIBLIVION
     // a list past 255 characters keeps retail's room for plugin archives after it
-    char* pstring = static_cast<char*>(
-        g_formHeap.AllocateMemory(0x8000 + strlen(ArchiveManager::sMasterArchiveList.uValue.str), 1));
+    // An Archives.ini beside Oblivion.ini replaces [Archive] sArchiveList. Its last line is the one whose files win, so
+    // the names go in backwards: an archive lookup takes the first entry of the list it opens. The master type slots do
+    // not follow the reversal, see ClaimMasterTypes. Never written here.
+    char acArchivesFile[0x104];
+    char acArchives[0x1000];
+    UInt32 uiArchives = 0;
+    UInt32 uiArchivesListed = 0;
+    if (port::UserFilePath("Archives.ini", acArchivesFile, sizeof(acArchivesFile)))
+    {
+        uiArchives = port::ReadUserList("BSA", 0, acArchives, sizeof(acArchives), acArchivesFile);
+        if (uiArchives >= sizeof(acArchives) - 1)
+            PortLog("archives: \"%s\" is too large (>= %u bytes), the list may be truncated\n", acArchivesFile, (unsigned)sizeof(acArchives));
+    }
+    char acOrderFile[0x104];
+    bool bOrderFile = port::UserFilePath("Loadorder.ini", acOrderFile, sizeof(acOrderFile));
+    // The file stands in for Plugins.txt only when it names a plugin, which is what Main.cpp requires before it
+    // loads anything. A Loadorder.ini that was created and never filled in therefore keeps Plugins.txt here as well:
+    // the plugins and their archives have to come from the same page, or neither of them works.
+    char acPlugins[0x4000];
+    UInt32 uiPlugins = 0;
+    if (bOrderFile)
+        uiPlugins = ReadLoadorderPlugins(acPlugins, sizeof(acPlugins), acOrderFile);
+    if (bOrderFile && !uiPlugins)
+    {
+        bOrderFile = false;
+        PortLog("archives: Loadorder.ini names no plugin, so Plugins.txt is used\n");
+    }
+    // the file's own room stands in for the length of a list that is stored with separators between its entries
+    UInt32 uiListSize = uiArchives ? (UInt32)sizeof(acArchives)
+        : (UInt32)strlen(ArchiveManager::sMasterArchiveList.uValue.str);
+    char* pstring = static_cast<char*>(g_formHeap.AllocateMemory(0x8000 + uiListSize + 2, 1));
 #else
     char* pstring = static_cast<char*>(
         g_formHeap.AllocateMemory(0x8000, 1));
 #endif
+#ifdef VIBLIVION
+    if (uiArchives)
+    {
+        const char* apNames[0x100];
+        UInt32 uiCount = 0;
+        for (char* p = acArchives; *p && uiCount < 0x100; p += strlen(p) + 1)
+            apNames[uiCount++] = p;
+        *pstring = 0;
+        for (UInt32 i = uiCount; i-- > 0;)
+        {
+            if (strlen(pstring) + strlen(apNames[i]) + 3 > 0x8000)
+                break;
+            if (*pstring)
+                strcat(pstring, ", ");
+            strcat(pstring, apNames[i]);
+            ++uiArchivesListed;
+        }
+    }
+    else
+        strcpy(pstring, ArchiveManager::sMasterArchiveList.uValue.str);
+#else
     strcpy(pstring, ArchiveManager::sMasterArchiveList.uValue.str);
+#endif
 
     char pPlugArchivePath[260];
     char pPlugName[260];
     char pPluginsTxtPath[260];
     sprintf(pPluginsTxtPath, "%sPlugins.txt", BSUtilities::pLocalAppDataPath);
+#ifdef VIBLIVION
+    // Loadorder.ini replaces Plugins.txt for plugin selection; use it as the plugin-BSA source too so a stale
+    // Plugins.txt cannot block or mix in the wrong plugin archives.
+    FILE* pPlugins = NULL;
+    if (bOrderFile)
+    {
+        PortLog("archives: Loadorder.ini is the plugin order, skipping Plugins.txt for plugin BSAs\n");
+    }
+    else
+        pPlugins = fopen(pPluginsTxtPath, "r");
+#else
     FILE* pPlugins = fopen(pPluginsTxtPath, "r");
+#endif
     if (pPlugins)
     {
         while (!feof(pPlugins))
         {
+#ifdef VIBLIVION
+            if (!fgets(pPlugName, sizeof(pPlugName), pPlugins))
+                break;
+#else
             fgets(pPlugName, sizeof(pPlugName), pPlugins);
+#endif
             if (pPlugName[0] == '#' || !pPlugName[0] || pPlugName[0] == '\n')
                 continue;
+#ifdef VIBLIVION
+            // Trim line endings and spaces; fgets leaves them and they break extension checks.
+            UInt32 uiLen = (UInt32)strlen(pPlugName);
+            while (uiLen > 0 && (pPlugName[uiLen - 1] == '\n' || pPlugName[uiLen - 1] == '\r' ||
+                   pPlugName[uiLen - 1] == ' ' || pPlugName[uiLen - 1] == '\t'))
+                pPlugName[--uiLen] = 0;
+            if (!uiLen)
+                continue;
+#endif
 
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
+#ifdef VIBLIVION
+            // 1.2 change: plugin archives were found by wildcard per .esp; before, each .esp or .esm line
+            // named exactly one .bsa that was added when it existed. Keep retail's .esp-only rule so Oblivion.esm
+            // does not reopen the vanilla Oblivion*.bsa set.
+            char* pext = NULL;
+            if (uiLen > 4 && _stricmp(pPlugName + uiLen - 4, ".esp") == 0)
+                pext = pPlugName + uiLen - 4;
+            if (!pext)
+                continue;
+            strcpy(pext, ".bsa");
+
+            if (snprintf(pPlugArchivePath, sizeof(pPlugArchivePath), "Data\\%s", pPlugName) >= (int)sizeof(pPlugArchivePath))
+                continue;
+            if (port::AccessReadFile(pPlugArchivePath, 0) == -1)
+                continue;
+            if (ArchiveListHasName(pstring, pPlugName))
+                continue;
+            {
+                UInt32 uiCur = (UInt32)strlen(pstring);
+                UInt32 uiAdd = (UInt32)strlen(pPlugName);
+                if (uiCur + uiAdd + 3 < 0x8000)
+                {
+                    if (uiCur > 0)
+                    {
+                        strcat(pstring, ", ");
+                        uiCur += 2;
+                    }
+                    strcat(pstring, pPlugName);
+                }
+            }
+#else
             // 1.2 change: plugin archives were found by wildcard per .esp; before, each .esp or .esm line
             // named exactly one .bsa that was added when it existed.
             char* pext = strstr(pPlugName, ".esp");
@@ -681,12 +883,48 @@ bool ArchiveManager::OpenMasterArchives()
 
             strcpy(pPlugArchivePath, "Data\\");
             strcat(pPlugArchivePath, pPlugName);
+#ifdef VIBLIVION
+            if (port::AccessReadFile(pPlugArchivePath, 0) == -1)
+#else
             if (_access(pPlugArchivePath, 0) == -1)
+#endif
                 continue;
             if (pstring[strlen(pstring) - 2] == '\n')
                 pstring[strlen(pstring) - 2] = 0;
             strcat(pstring, ", ");
             strcat(pstring, pPlugName);
+#endif
+#else
+#ifdef VIBLIVION
+            // Retail scans plugin BSAs for .esp lines only; matching .esm here reopens vanilla Oblivion*.bsa.
+            char* pext = NULL;
+            if (uiLen > 4 && _stricmp(pPlugName + uiLen - 4, ".esp") == 0)
+                pext = pPlugName + uiLen - 4;
+            if (!pext)
+                continue;
+            // Retail overwrote the extension with the wildcard in place, which writes one byte past a name that
+            // fills the buffer. The pattern is built from the name without its extension instead, so the name the
+            // plugin is listed under is never grown.
+            if (snprintf(pPlugArchivePath, sizeof(pPlugArchivePath), "Data\\%.*s*.bsa", (int)(uiLen - 4), pPlugName) >= (int)sizeof(pPlugArchivePath))
+                continue;
+            struct _finddata64i32_t findData;
+            intptr_t hFile = port::FindFirstFileModI64(pPlugArchivePath, &findData);
+            if (hFile == -1)
+                continue;
+            do
+            {
+                if (ArchiveListHasName(pstring, findData.name))
+                    continue;
+                UInt32 uiCur = (UInt32)strlen(pstring);
+                UInt32 uiAdd = (UInt32)strlen(findData.name);
+                if (uiCur + uiAdd + 3 >= 0x8000)
+                    break;
+                if (uiCur > 0)
+                    strcat(pstring, ", ");
+                strcat(pstring, findData.name);
+            }
+            while (port::FindNextFileModI64(hFile, &findData) == 0);
+            port::FindCloseModI64(hFile);
 #else
             char* pext = strstr(pPlugName, ".esp");
             if (!pext)
@@ -696,7 +934,13 @@ bool ArchiveManager::OpenMasterArchives()
             strcpy(pPlugArchivePath, "Data\\");
             strcat(pPlugArchivePath, pPlugName);
             struct _finddata64i32_t findData;
+#ifdef VIBLIVION
+            // An archive may ship inside a mod folder next to the plugin it belongs to, and the port closes the
+            // search handle the retail loop was leaving open.
+            intptr_t hFile = port::FindFirstFileModI64(pPlugArchivePath, &findData);
+#else
             intptr_t hFile = _findfirst64i32(pPlugArchivePath, &findData);
+#endif
             if (hFile == -1)
                 continue;
             do
@@ -706,14 +950,95 @@ bool ArchiveManager::OpenMasterArchives()
                 strcat(pstring, ", ");
                 strcat(pstring, findData.name);
             }
+#ifdef VIBLIVION
+            while (port::FindNextFileModI64(hFile, &findData) == 0);
+            port::FindCloseModI64(hFile);
+#else
             while (_findnext64i32(hFile, &findData) == 0);
 #endif
+#endif
+        }
+#ifdef VIBLIVION
+        fclose(pPlugins);
+#endif
+    }
+
+#ifdef VIBLIVION
+    // Those archives are named after Plugins.txt lines, so a Loadorder.ini, which replaces that file, has to name
+    // them instead. Both sections are used, and a .esm gets its archives too: retail looks only for .esp here. The
+    // names were read when the file was accepted, so a file that lists nothing cannot reach here.
+    if (bOrderFile)
+    {
+        // Append in reverse loadorder so a later plugin's BSA is opened (and therefore searched) first, matching
+        // load-order priority. Dedupe keeps the first name seen here, which is the later plugin's copy.
+        char* apPlugin[0x100];
+        UInt32 uiPluginCount = 0;
+        for (char* p = acPlugins; *p && uiPluginCount < 0x100; p += strlen(p) + 1)
+            apPlugin[uiPluginCount++] = p;
+        for (SInt32 iPlugin = (SInt32)uiPluginCount - 1; iPlugin >= 0; --iPlugin)
+        {
+            char* p = apPlugin[iPlugin];
+            char acPlugin[260];
+            size_t uiNameLen = strlen(p);
+            // Trim whitespace defensively.
+            while (uiNameLen > 0 && (p[uiNameLen - 1] == ' ' || p[uiNameLen - 1] == '\t' || p[uiNameLen - 1] == '\r' || p[uiNameLen - 1] == '\n'))
+                uiNameLen--;
+            if (uiNameLen == 0 || uiNameLen >= sizeof(acPlugin))
+            {
+                if (uiNameLen >= sizeof(acPlugin))
+                    PortLog("archives: plugin name too long, skipping \"%s\"\n", p);
+                continue;
+            }
+            memcpy(acPlugin, p, uiNameLen);
+            acPlugin[uiNameLen] = 0;
+            // Oblivion.esm's BSAs are the vanilla master list (Archives.ini/sArchiveList), not plugin archives.
+            if (_stricmp(acPlugin, "Oblivion.esm") == 0)
+                continue;
+            char* pext = NULL;
+            if (uiNameLen > 4 && _stricmp(acPlugin + uiNameLen - 4, ".esp") == 0)
+                pext = acPlugin + uiNameLen - 4;
+            else if (uiNameLen > 4 && _stricmp(acPlugin + uiNameLen - 4, ".esm") == 0)
+                pext = acPlugin + uiNameLen - 4;
+            if (!pext)
+                continue;
+            // The wildcard is added to the name without its extension rather than over the extension, so the
+            // listed name is never one character longer than the space that was checked for it.
+            char acFound[260];
+            if (snprintf(acFound, sizeof(acFound), "Data\\%.*s*.bsa", (int)(uiNameLen - 4), acPlugin) >= (int)sizeof(acFound))
+                continue;
+            struct _finddata64i32_t kData;
+            intptr_t hFound = port::FindFirstFileModI64(acFound, &kData);
+            if (hFound == -1)
+                continue;
+            do
+            {
+                if (ArchiveListHasName(pstring, kData.name))
+                    continue;
+                size_t uiCur = strlen(pstring);
+                size_t uiAdd = strlen(kData.name);
+                if (uiCur + uiAdd + 3 >= 0x8000)
+                    break;
+                if (uiCur > 0) strcat(pstring, ", ");
+                strcat(pstring, kData.name);
+            }
+            while (port::FindNextFileModI64(hFound, &kData) == 0);
+            port::FindCloseModI64(hFound);
         }
     }
+#endif
 
     unsigned char* pfilename = _mbstok(
         reinterpret_cast<unsigned char*>(pstring),
         reinterpret_cast<const unsigned char*>(","));
+#endif
+#ifdef VIBLIVION
+    // the archives opened for the Archives.ini part of the list, in the order they were opened, which is that file
+    // read backwards, together with the name each one was listed under
+    Archive* apOpened[0x200];
+    const char* apOpenedNames[0x200];
+    UInt32 uiOpened = 0;
+    UInt32 uiListed = 0;
+    UInt32 uiToken = 0;
 #endif
     while (pfilename)
     {
@@ -724,14 +1049,58 @@ bool ArchiveManager::OpenMasterArchives()
         Archive* archive = OpenArchive(pnewFileName, 0, false);
         if (archive)
         {
+#ifdef VIBLIVION
+            if (uiOpened < 0x200)
+            {
+                apOpened[uiOpened] = archive;
+                apOpenedNames[uiOpened] = pnewFileName;
+                ++uiOpened;
+                if (uiToken < uiArchivesListed)
+                    ++uiListed;
+            }
+            else
+            {
+                // Past the record's room: open it, but do not claim master type slots here or an overflow plugin BSA
+                // could take a slot before Archives.ini's reverse pass runs.
+                static bool sbOverflowWarned = false;
+                if (!sbOverflowWarned)
+                {
+                    PortLog("archives: more than %u archives opened, extra archives will not claim master type slots\n", (unsigned)0x200);
+                    sbOverflowWarned = true;
+                }
+            }
+#else
             for (UInt32 type = 0; type < 9; ++type)
             {
                 if (archive->CheckArchiveType((ARCHIVE_TYPE)(1 << type)) && !GetMasterArchive((ARCHIVE_TYPE_INDEX)type, false))
                     SetMasterArchive(archive, (ARCHIVE_TYPE_INDEX)type, false);
             }
+#endif
         }
         else
+        {
             ballMasterArchivesFound = false;
+#ifdef VIBLIVION
+            // Retail drops the archive without a word, which hides a stale Archives.ini line. Say which name failed, and
+            // whether nothing can read it, the mods tree holds it behind a mod that is switched off, or it is there and
+            // does not open as an archive.
+            if (bUseArchives.uValue.b && FileFinder::pFinder)
+            {
+                char acPath[0x104];
+                if (!FileFinder::pFinder->Exist(pnewFileName, acPath, FileFinder::SKIP_ARCHIVE, (UInt32)-1))
+                {
+                    // A mod folder stands in for Data, so a name is read from Data or from a folder the mod list
+                    // switches on, never from the mods root. Where the tree does hold it, say so: the list is wrong.
+                    PortLog("archives: \"%s\" is not in Data or an enabled mod folder\n", pnewFileName);
+                }
+                else
+                    PortLog("archives: \"%s\" is on disk but did not open\n", pnewFileName);
+            }
+#endif
+        }
+#ifdef VIBLIVION
+        ++uiToken;
+#endif
 #ifdef XENON
         pfilename = strtok(0, ",");
 #else
@@ -740,6 +1109,18 @@ bool ArchiveManager::OpenMasterArchives()
 #endif
     }
 
+#ifdef VIBLIVION
+    // The files of an archive are found in the order it was opened, so the last line of Archives.ini still wins a path
+    // two archives hold. The type slots are handed out the other way round, from the top line down: they belong to the
+    // first archive declaring a type, so a mod archive listed below the vanilla ones cannot take MESHES or TEXTURES
+    // away from the archive the streaming paths are built to read. What is left goes to the archives named after the
+    // loaded plugins, which the list carries after them all, in list order.
+    for (UInt32 i = uiListed; i-- > 0;)
+        ClaimMasterTypes(apOpened[i], apOpenedNames[i]);
+    for (UInt32 i = uiListed; i < uiOpened; ++i)
+        ClaimMasterTypes(apOpened[i], apOpenedNames[i]);
+#endif
+
     g_formHeap.FreeIfNotNull(pstring);
     UInt32 elapsed = GetTickCount() - startTime;
 #ifndef XENON
@@ -747,6 +1128,7 @@ bool ArchiveManager::OpenMasterArchives()
         static_cast<float>(elapsed) / 1000.0f);
 #endif
     return ballMasterArchivesFound;
+#endif
 }
 
 // Name src: OR PDB.
@@ -1657,7 +2039,11 @@ Archive::Archive(char* apArchiveName, UInt32 aiBufferSize, bool abSecondaryArchi
     }
 
     struct _stat stats;
+#ifdef VIBLIVION
+    if (port::StatReadFile(pFileName, &stats) == -1)
+#else
     if (_stat(pFileName, &stats) == -1)
+#endif
         Warning("Could not find Archive %s to get filetime.", this->pFileName);
     ArchiveFileTime = stats.st_mtime;
 
@@ -1988,7 +2374,11 @@ UInt32 Archive::FindNewerAndInvalidate()
             char pdirectoryName[260];
             strcpy(pdirectoryName, "Data\\");
             strcat(pdirectoryName, GetDirectoryString(i));
+#ifdef VIBLIVION
+            if (port::AccessReadFile(pdirectoryName, 0) == -1)
+#else
             if (_access(pdirectoryName, 0) == -1)
+#endif
                 continue;
 
             for (UInt32 k = 0; k < pdirectory.iFiles;
@@ -2027,7 +2417,11 @@ UInt32 Archive::FindNewerAndInvalidate()
             "doesn't have directory or file strings.  This is going to be "
             "really really slow.");
         WIN32_FIND_DATAA findData;
+#ifdef VIBLIVION
+        HANDLE handle = port::FindFirstFileModA(pFileName, &findData);
+#else
         HANDLE handle = FindFirstFileA(pFileName, &findData);
+#endif
         if (handle == INVALID_HANDLE_VALUE)
         {
             Warning("Could not find Archive %s to get file time.",
@@ -2035,13 +2429,34 @@ UInt32 Archive::FindNewerAndInvalidate()
         }
         else
         {
+#ifdef VIBLIVION
+            port::FindCloseMod(handle);
+#else
             FindClose(handle);
+#endif
+            // Only an archive that answered the find has a file time to compare against; on the branch above the
+            // walker would be handed an uninitialized one.
+            InvalidateOlderFilesByPath(sLocalMasterPath.uValue.str, "",
+                &findData.ftLastWriteTime);
         }
-        InvalidateOlderFilesByPath(sLocalMasterPath.uValue.str, "",
-            &findData.ftLastWriteTime);
     }
     return inumInvalidated;
 }
+
+#ifdef VIBLIVION
+// Whether a name in the walk below comes from a mod folder. Such a file replaces the archive's copy whatever its
+// time stamp: the listing the walk runs on already hides the game's own copy of a name a mod supplies.
+static bool FileInModLayer(const char* apBasePath, const char* apPath, const char* apName)
+{
+    if (!port::HasModLayers())
+        return false;
+    char preload[260];
+    strcpy(preload, apBasePath);
+    strcat(preload, apPath);
+    strcat(preload, apName);
+    return port::IsModLayerFile(preload);
+}
+#endif
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0042D2A0 XB1.2.1 0x82144890 PC1.2 0x0042D040 PC1.1 0x0042BB20 PC1.0 0x0042BB90 XB1.0 ?.
@@ -2055,7 +2470,11 @@ UInt32 Archive::InvalidateOlderFilesByPath(const char* apBasePath,
     strcat(ppath, "*.*");
 
     WIN32_FIND_DATAA findData;
+#ifdef VIBLIVION
+    HANDLE handle = port::FindFirstFileModA(ppath, &findData);
+#else
     HANDLE handle = FindFirstFileA(ppath, &findData);
+#endif
     if (handle == INVALID_HANDLE_VALUE)
         return 0;
 
@@ -2082,15 +2501,25 @@ UInt32 Archive::InvalidateOlderFilesByPath(const char* apBasePath,
                 ppath, apArchiveTime);
         }
         else if (bdirectoryFound &&
+#ifdef VIBLIVION
+            (FileInModLayer(apBasePath, apPath, findData.cFileName) ||
+                CompareFileTime(&findData.ftLastWriteTime, apArchiveTime) > 0))
+#else
             CompareFileTime(&findData.ftLastWriteTime, apArchiveTime) > 0)
+#endif
         {
             BSHash filenameHash(findData.cFileName, BSHash::HASH_FILENAME);
             if (InvalidateFile(idirectoryIndex, filenameHash, 0))
                 ++bcontinue;
         }
     }
+#ifdef VIBLIVION
+    while (port::FindNextFileModA(handle, &findData));
+    port::FindCloseMod(handle);
+#else
     while (FindNextFileA(handle, &findData));
     FindClose(handle);
+#endif
     return bcontinue;
 }
 
