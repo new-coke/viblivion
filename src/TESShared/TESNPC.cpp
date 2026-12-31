@@ -1125,11 +1125,20 @@ bool TESNPC::Activate(TESObjectREFR* apItemActivated, TESObjectREFR* apActionRef
 {
     Actor* pActionActor = dynamic_cast<Actor*>(apActionRef);
     Actor* pactor = dynamic_cast<Actor*>(apItemActivated);
+#ifdef VIBLIVION
+    if (!pactor || !pActionActor)
+        return false;
+#else
     if (!pactor)
         return false;
+#endif
     BaseProcess* pprocess = pactor->GetCurrentAIProcess();
     if (!pprocess)
         return false;
+#ifdef VIBLIVION
+    if (!pActionActor->GetCurrentAIProcess())
+        return false;
+#endif
     if (pprocess->GetCommandingActor() && !pactor->IsDead(false))
         return false;
     if (pprocess->GetFadeState())
