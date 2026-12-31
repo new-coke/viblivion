@@ -3824,7 +3824,15 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
                 // Fade out.
                 TESGameSound* ptesSound = GetTESGameSoundByID(pMessage->iID);
                 if (!ptesSound)
+                {
+#ifdef VIBLIVION
+                    pMessages->RemovePos(pItem);
+                    delete pMessage;
+                    continue;
+#else
                     break;
+#endif
+                }
                 if (appTimer.GetTime() < pMessage->ipData2.iData && ptesSound->GetSystemAttenuation() < 10000)
                 {
                     float fLeft = (float)(pMessage->ipData2.iData - appTimer.GetTime()) / (float)(UInt32)(pMessage->ipData2.iData - pMessage->iData);
@@ -3851,7 +3859,15 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
                 // Fade in.
                 TESGameSound* ptesSound = GetTESGameSoundByID(pMessage->iID);
                 if (!ptesSound)
+                {
+#ifdef VIBLIVION
+                    pMessages->RemovePos(pItem);
+                    delete pMessage;
+                    continue;
+#else
                     break;
+#endif
+                }
                 if (!ptesSound->IsPlaying())
                 {
                     ptesSound->SetSystemAttenuation(10000);
