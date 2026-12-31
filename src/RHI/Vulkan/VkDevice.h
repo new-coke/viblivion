@@ -911,17 +911,17 @@ public:
     bool CreateBackBuffer(std::string& error);
 
     // state (D3D9 semantics)
-    DWORD m_adwRS[256];
-    DWORD m_adwTSS[8][33];
-    DWORD m_adwSS[kMaxTextureStages][14];
+    DWORD m_adwRS[256] = {};
+    DWORD m_adwTSS[8][33] = {};
+    DWORD m_adwSS[kMaxTextureStages][14] = {};
     BaseTexture* m_apTextures[kMaxTextureStages] = {};
-    D3DMATRIX m_akTransforms[512];  // indexed by D3DTRANSFORMSTATETYPE (0..511; WORLD = 256)
-    D3DVIEWPORT9 m_kViewport;
-    RECT m_kScissor;
-    D3DMATERIAL9 m_kMaterial;
+    D3DMATRIX m_akTransforms[512] = {};  // indexed by D3DTRANSFORMSTATETYPE (0..511; WORLD = 256)
+    D3DVIEWPORT9 m_kViewport = {};
+    RECT m_kScissor = {};
+    D3DMATERIAL9 m_kMaterial = {};
     std::vector<D3DLIGHT9> m_kLights;
     std::vector<bool> m_kLightEnabled;
-    float m_aafClipPlanes[6][4];
+    float m_aafClipPlanes[6][4] = {};
     VkVertexDeclObj* m_pDecl = nullptr;
     DWORD m_dwFVF = 0;
     VkVertexShaderObj* m_pVS = nullptr;
@@ -933,11 +933,11 @@ public:
     } m_akStreams[kMaxStreams];
     VkIndexBufferObj* m_pIB = nullptr;
     BOOL m_bSoftwareVP = FALSE;
-    float m_afVSConstF[256][4];
-    int m_aiVSConstI[16][4];
+    float m_afVSConstF[256][4] = {};
+    int m_aiVSConstI[16][4] = {};
     uint32_t m_uiVSConstB = 0;
-    float m_afPSConstF[224][4];
-    int m_aiPSConstI[16][4];
+    float m_afPSConstF[224][4] = {};
+    int m_aiPSConstI[16][4] = {};
     uint32_t m_uiPSConstB = 0;
     bool m_bVSConstDirty = true, m_bPSConstDirty = true, m_bRSBlockDirty = true, m_bFFDirty = true;
     std::unordered_map<DWORD, VkVertexDeclObj*> m_kFVFDecls;
@@ -1278,30 +1278,32 @@ public:
     template <class F>
     void EmitData(const void* pData, size_t uiBytes, F&& f);  // f(const void* pCopy)
     // API-side copy of the state, for the getters, deduplication and buffer renaming.
+    // Value-initialised so ApiReset() in ~VulkanDevice() never releases uninitialised
+    // COM pointers when Init() fails after vkCreateDevice() (e.g. missing shaderc_shared.dll).
     struct ApiState
     {
-        DWORD rs[256];
-        DWORD tss[8][33];
-        DWORD ss[kMaxTextureStages][14];
-        BaseTexture* tex[kMaxTextureStages];
-        D3DMATRIX tf[512];
-        D3DVIEWPORT9 vp;
-        D3DMATERIAL9 mat;
+        DWORD rs[256] = {};
+        DWORD tss[8][33] = {};
+        DWORD ss[kMaxTextureStages][14] = {};
+        BaseTexture* tex[kMaxTextureStages] = {};
+        D3DMATRIX tf[512] = {};
+        D3DVIEWPORT9 vp = {};
+        D3DMATERIAL9 mat = {};
         std::vector<D3DLIGHT9> lights;
         std::vector<bool> lightOn;
-        VertexDeclaration* decl;
-        DWORD fvf;
-        VertexShader* vs;
-        PixelShader* ps;
-        Surface* rt[kMaxRenderTargets];
-        Surface* ds;
-        VkVertexBufferObj* vb[kMaxStreams];
-        UINT vbOffset[kMaxStreams], vbStride[kMaxStreams];
-        VkIndexBufferObj* ib;
-        float vsF[256][4];
-        int vsI[16][4];
-        float psF[224][4];
-        int psI[16][4];
+        VertexDeclaration* decl = nullptr;
+        DWORD fvf = 0;
+        VertexShader* vs = nullptr;
+        PixelShader* ps = nullptr;
+        Surface* rt[kMaxRenderTargets] = {};
+        Surface* ds = nullptr;
+        VkVertexBufferObj* vb[kMaxStreams] = {};
+        UINT vbOffset[kMaxStreams] = {}, vbStride[kMaxStreams] = {};
+        VkIndexBufferObj* ib = nullptr;
+        float vsF[256][4] = {};
+        int vsI[16][4] = {};
+        float psF[224][4] = {};
+        int psI[16][4] = {};
     } m_kApi;
     void ApiReset();
     void ApiAfterBackBuffer();
