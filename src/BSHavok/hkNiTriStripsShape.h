@@ -184,6 +184,9 @@ public:
         UInt8 ucPad = 0x10 - ((UInt8)(uintptr_t)pRaw & 0xF);
         pRaw += ucPad;
         pRaw[-1] = ucPad;
+#ifdef VIBLIVION
+        static_cast<hkReferencedObject*>(reinterpret_cast<hkNiTriStripsShape*>(pRaw))->m_memSizeAndFlags = static_cast<hkUint16>(uiSize);
+#endif
         return pRaw;
     }
     // Name & args src: OR PDB.
