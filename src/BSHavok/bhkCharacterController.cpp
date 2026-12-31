@@ -2897,7 +2897,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
                 brunIntegrate = true;
 #ifdef VIBLIVION
-                if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
+                if (bStill && GetState() != 2 && (GetState() != HK_CHARACTER_ON_GROUND || bsupported) && pp->getManifold().getSize() <= LastManifold.getSize())
 #else
                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
 #endif
