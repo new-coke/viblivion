@@ -46,6 +46,22 @@ public:
     // 1.0/1.1: the Gamebryo pointer-list destructor returns every item to the pool.
     // FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     virtual ~BSTPersistentList() { RemoveAll(); }
+#elif defined(VIBLIVION)
+    virtual ~BSTPersistentList()
+    {
+        if (NiTPointerAllocator<unsigned int>::ms_pkBlockHeader)
+        {
+            RemoveAll();
+            CleanUnusedNodes();
+        }
+        else
+        {
+            pHead = 0;
+            pTail = 0;
+            pNextFreeItem = 0;
+            Allocator.m_uiCount = 0;
+        }
+    }
 #else
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 - PC1.0 - XB1.0 ?.
     virtual ~BSTPersistentList() {}
