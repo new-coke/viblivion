@@ -120,6 +120,13 @@ public:
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     bool GetSortObject() const { return !GetBit(DISABLE_SORTING); }
+#ifdef VIBLIVION
+    // Return raw pointers without temporary NiPointer refcount churn: while the render thread draws,
+    // main parks replaced states in g_kRtParked (rc == 0) until RenderThreadSync(), and a temporary
+    // NiPointer on the render thread would resurrect rc 0 -> 1 -> 0 and delete the parked state mid-draw.
+    NiPropertyState* GetPropertyState() const { return m_spPropertyState; }
+    NiDynamicEffectState* GetEffectState() const { return m_spEffectState; }
+#else
     // Both accessors return an owning reference to the cached state.
     // Name src: Gamebryo 2.0. Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x00405760 XB1.2.1 ? PC1.2 0x00405720 PC1.1 0x00405010 PC1.0 0x00405060 XB1.0 ?.
@@ -127,6 +134,7 @@ public:
     // Name src: Gamebryo 2.0. Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x007016D0 XB1.2.1 0x8254F470 PC1.2 0x00805B20 PC1.1 0x006F2F30 PC1.0 0x006F3110 XB1.0 ?.
     NiPointer<NiDynamicEffectState> GetEffectState() const { return m_spEffectState; }
+#endif
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     NiPropertyState* GetPropertyStateP() const { return m_spPropertyState; }

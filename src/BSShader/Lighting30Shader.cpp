@@ -911,6 +911,10 @@ bool Lighting30Shader::SetupGeometry(NiGeometry* apGeometry)
 UInt32 Lighting30Shader::PreProcessPipeline(NiGeometry* apGeometry, const NiSkinInstance* apSkin, NiGeometryData::RendererData* apRendererData, const NiPropertyState* apState, const NiDynamicEffectState* apEffects, const NiTransform& arWorld, const NiBound& arWorldBound)
 {
     NiPropertyState* pState = (NiPropertyState*)apState;
+#ifdef VIBLIVION
+    if (!pState)
+        return 1;
+#endif
     BSShaderProperty* pShade = (BSShaderProperty*)pState->GetAt(4);
     NiAlphaProperty* pAlpha = (NiAlphaProperty*)pState->GetAt(0);
     int iIs = 0;
@@ -923,6 +927,10 @@ UInt32 Lighting30Shader::PreProcessPipeline(NiGeometry* apGeometry, const NiSkin
         bool bTest = false;
         if (pAlpha)
         {
+#ifdef VIBLIVION
+            if (!pProp)
+                return 1;
+#endif
             if (pAlpha->GetAlphaTesting())
             {
                 if (!((pProp->ulFlags & 0x800) > 0) || pProp->GetAlpha() < 1.0)
@@ -1025,7 +1033,7 @@ void Lighting30Shader::UpdateTexEffectConstants(NiGeometry* apGeometry, BSShader
     if (apGeometry)
     {
         NiPropertyState* pState = apGeometry->GetPropertyState();
-        BSFogProperty* pFog = (BSFogProperty*)pState->GetAt(NiProperty::FOG);
+        BSFogProperty* pFog = pState ? (BSFogProperty*)pState->GetAt(NiProperty::FOG) : 0;
         if (pFog)
         {
             float fStart = pFog->Start;
@@ -1304,6 +1312,10 @@ Lighting30Shader::~Lighting30Shader()
 // FUNCTION PC1.2.1 0x007FB6F0 XB1.2.1 0x82718F78 PC1.2 0x0080A970 PC1.1 0x0089B980 PC1.0 0x0089AE00 XB1.0 ?.
 UInt32 Lighting30Shader::SetupTransformations(NiGeometry* apGeometry, const NiSkinInstance* apSkin, const NiSkinPartition::Partition* apPartition, NiGeometryData::RendererData* apRendererData, const NiPropertyState* apState, const NiDynamicEffectState* apEffects, const NiTransform& arWorld, const NiBound& arWorldBound)
 {
+#ifdef VIBLIVION
+    if (!apState)
+        return 0;
+#endif
     BSShaderProperty* pProperty = (BSShaderProperty*)apState->GetShade();
     int iLighting;
     if (!pProperty)
@@ -1312,6 +1324,10 @@ UInt32 Lighting30Shader::SetupTransformations(NiGeometry* apGeometry, const NiSk
         iLighting = pProperty->GetShaderPropertyType() == 0xA;
     BSShaderProperty* pLighting = iLighting ? pProperty : 0;
     SInt32 iPassType = g_iShaderMode;
+#ifdef VIBLIVION
+    if (!pLighting)
+        return 0;
+#endif
     bool bSkinned = (pLighting->ulFlags & 2) > 0;
     if (bSkinned)
     {
@@ -1563,10 +1579,18 @@ UInt32 Lighting30Shader::SetupTransformations(NiGeometry* apGeometry, const NiSk
 UInt32 Lighting30Shader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* apSkin, NiGeometryData::RendererData* apRendererData, const NiPropertyState* apState, const NiDynamicEffectState* apEffects, const NiTransform& arWorld, const NiBound& arWorldBound)
 {
     ResetPasses();
+#ifdef VIBLIVION
+    if (!apState)
+        return 0;
+#endif
     BSShaderProperty* pProperty = (BSShaderProperty*)apState->GetShade();
     int iLighting = !pProperty ? 0 : (pProperty->GetShaderPropertyType() == 10);
     SInt32 iPassType = g_iShaderMode;
     BSShaderLightingProperty* pLighting = iLighting ? (BSShaderLightingProperty*)pProperty : 0;
+#ifdef VIBLIVION
+    if (!pLighting)
+        return 0;
+#endif
     if ((UInt16)BSShaderManager::usRenderMode == 5)
         return UpdateDepthMap((BSShaderPPLightingProperty*)pLighting, iPassType, apState);
     NiMaterialProperty* pMaterial = (NiMaterialProperty*)apState->GetMaterial();

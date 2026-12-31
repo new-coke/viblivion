@@ -255,12 +255,14 @@ void NiRenderer::SetAccumulator(NiAccumulator* accumulator)
     m_spAccum = accumulator;
 }
 
+#ifndef VIBLIVION
 // Name src: Gamebryo 2.0. Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
 // FUNCTION PC1.2.1 0x00405760 XB1.2.1 ? PC1.2 0x00405720 PC1.1 0x00405010 PC1.0 0x00405060 XB1.0 ?.
 NiPointer<NiPropertyState> NiGeometry::GetPropertyState() const
 {
     return m_spPropertyState;
 }
+#endif
 
 // Name & args src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 F0x0060D0A0 XB1.2.1 ? PC1.2 F0x009569D0 PC1.1 F0x005287E0 PC1.0 F0x00463110 XB1.0 ?.

@@ -2254,7 +2254,7 @@ void ShadowLightShader::UpdateTexEffectConstants(NiGeometry* apGeometry, BSShade
     if (apGeometry)
     {
         NiPropertyState* pState = apGeometry->GetPropertyState();
-        BSFogProperty* pFog = (BSFogProperty*)pState->GetAt(NiProperty::FOG);
+        BSFogProperty* pFog = pState ? (BSFogProperty*)pState->GetAt(NiProperty::FOG) : 0;
         if (pFog)
         {
             float fA = pFog->Start;
