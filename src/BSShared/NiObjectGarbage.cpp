@@ -54,8 +54,32 @@ void NiTArray<NiPointer<NiRefObject> >::SetAt(
 // FUNCTION PC1.2.1 0x006F9710 XB1.2.1 0x825A3FB8 PC1.2 0x007B23A0 PC1.1 - PC1.0 - XB1.0 ?.
 void NiObjectGarbage::Add(NiRefObject* apObject)
 {
+#ifdef VIBLIVION
+    static const unsigned int kGarbageCap = 512;
+    static const unsigned int kGarbageBatch = 256;
+    NiPointer<NiRefObject> akRetired[kGarbageBatch];
+#endif
     NiObjectGarbage::CritSec.Lock();
     {
+#ifdef VIBLIVION
+        if (ObjectGarbageA.GetAllocatedSize() < kGarbageCap)
+        {
+            ObjectGarbageA.SetGrowBy(kGarbageBatch);
+            ObjectGarbageA.SetSize(kGarbageCap);
+        }
+        unsigned int uiSize = ObjectGarbageA.GetSize();
+        if (uiSize >= kGarbageCap)
+        {
+            NiPointer<NiRefObject> kNull;
+            for (unsigned int i = 0; i < kGarbageBatch; ++i)
+                akRetired[i] = ObjectGarbageA.GetAt(i);
+            for (unsigned int i = kGarbageBatch; i < uiSize; ++i)
+                ObjectGarbageA.SetAt(i - kGarbageBatch, ObjectGarbageA.GetAt(i));
+            for (unsigned int i = uiSize - kGarbageBatch; i < uiSize; ++i)
+                ObjectGarbageA.SetAt(i, kNull);
+            ObjectGarbageA.UpdateSize();
+        }
+#endif
         NiPointer<NiRefObject> tcmp = apObject;
         ObjectGarbageA.Add(tcmp);
     }
