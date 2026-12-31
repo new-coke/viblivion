@@ -173,9 +173,12 @@ int Random(UInt32 seed)
 // RHI: D3DX's surface conversion is replaced by a CPU decode of 8888/DXT1-5 levels to RGBA and a DXT encoder.
 static void Expand565(UInt16 c, UInt8* rgb)
 {
-    rgb[0] = (UInt8)(((c >> 11) & 31) * 255 / 31);
-    rgb[1] = (UInt8)(((c >> 5) & 63) * 255 / 63);
-    rgb[2] = (UInt8)((c & 31) * 255 / 31);
+    UInt32 r = (c >> 11) & 31;
+    UInt32 g = (c >> 5) & 63;
+    UInt32 b = c & 31;
+    rgb[0] = (UInt8)((r << 3) | (r >> 2));
+    rgb[1] = (UInt8)((g << 2) | (g >> 4));
+    rgb[2] = (UInt8)((b << 3) | (b >> 2));
 }
 
 static void DecodeToRGBA(D3DFORMAT eFormat, const UInt8* pSrc, UInt32 uiPitch, UInt32 w, UInt32 h, UInt8* pOut)
@@ -294,6 +297,126 @@ static void EncodeDXT(D3DFORMAT eFormat, const UInt8* pRGBA, UInt32 w, UInt32 h,
                     hi[k] = px[i][k] > hi[k] ? px[i][k] : hi[k];
                 }
             UInt16 c0 = Pack565(hi), c1 = Pack565(lo);
+            if (c0 == c1 || (hi[0] - lo[0] <= 4 && hi[1] - lo[1] <= 4 && hi[2] - lo[2] <= 4))
+            {
+                // Constant or near-constant block: pick 1/3-interpolated endpoints so smooth
+                // FaceGen modulation maps don't collapse to coarse 5-bit RGB565 quantization.
+                static struct SingleColorMatch
+                {
+                    UInt8 m5[256][2];
+                    UInt8 m6[256][2];
+                    SingleColorMatch()
+                    {
+                        for (int v = 0; v < 256; v++)
+                        {
+                            int bestErr = 9999, bestDiff = 9999;
+                            UInt8 b0 = 0, b1 = 0;
+                            for (int q0 = 0; q0 < 32; q0++)
+                            {
+                                int e0 = (q0 << 3) | (q0 >> 2);
+                                int q1Lo = q0 > 2 ? q0 - 2 : 0;
+                                int q1Hi = q0 + 2 < 31 ? q0 + 2 : 31;
+                                for (int q1 = q1Lo; q1 <= q1Hi; q1++)
+                                {
+                                    int e1 = (q1 << 3) | (q1 >> 2);
+                                    int err = abs(3 * v - (2 * e0 + e1));
+                                    int diff = abs(q0 - q1);
+                                    if (err < bestErr || (err == bestErr && diff < bestDiff))
+                                    {
+                                        bestErr = err;
+                                        bestDiff = diff;
+                                        b0 = (UInt8)q0;
+                                        b1 = (UInt8)q1;
+                                    }
+                                }
+                            }
+                            m5[v][0] = b0;
+                            m5[v][1] = b1;
+
+                            bestErr = 9999;
+                            bestDiff = 9999;
+                            b0 = b1 = 0;
+                            for (int q0 = 0; q0 < 64; q0++)
+                            {
+                                int e0 = (q0 << 2) | (q0 >> 4);
+                                int q1Lo = q0 > 2 ? q0 - 2 : 0;
+                                int q1Hi = q0 + 2 < 63 ? q0 + 2 : 63;
+                                for (int q1 = q1Lo; q1 <= q1Hi; q1++)
+                                {
+                                    int e1 = (q1 << 2) | (q1 >> 4);
+                                    int err = abs(3 * v - (2 * e0 + e1));
+                                    int diff = abs(q0 - q1);
+                                    if (err < bestErr || (err == bestErr && diff < bestDiff))
+                                    {
+                                        bestErr = err;
+                                        bestDiff = diff;
+                                        b0 = (UInt8)q0;
+                                        b1 = (UInt8)q1;
+                                    }
+                                }
+                            }
+                            m6[v][0] = b0;
+                            m6[v][1] = b1;
+                        }
+                    }
+                } const kMatch;
+
+                int sum[3] = {0, 0, 0};
+                for (int i = 0; i < 16; i++)
+                    for (int k = 0; k < 3; k++)
+                        sum[k] += px[i][k];
+                int mr = (sum[0] + 8) >> 4, mg = (sum[1] + 8) >> 4, mb = (sum[2] + 8) >> 4;
+                UInt16 sc0 = (UInt16)((kMatch.m5[mr][0] << 11) | (kMatch.m6[mg][0] << 5) | kMatch.m5[mb][0]);
+                UInt16 sc1 = (UInt16)((kMatch.m5[mr][1] << 11) | (kMatch.m6[mg][1] << 5) | kMatch.m5[mb][1]);
+                if (sc0 < sc1)
+                {
+                    UInt16 tmp = sc0;
+                    sc0 = sc1;
+                    sc1 = tmp;
+                }
+                if (c0 == c1)
+                {
+                    c0 = sc0;
+                    c1 = sc1;
+                }
+                else
+                {
+                    auto blockErr = [&](UInt16 a, UInt16 b) -> int {
+                        UInt8 p[4][4];
+                        Expand565(a, p[0]);
+                        Expand565(b, p[1]);
+                        int nPal = (a != b) ? 4 : 1;
+                        if (nPal == 4)
+                        {
+                            for (int k = 0; k < 3; k++)
+                            {
+                                p[2][k] = (UInt8)((2 * p[0][k] + p[1][k] + 1) / 3);
+                                p[3][k] = (UInt8)((p[0][k] + 2 * p[1][k] + 1) / 3);
+                            }
+                        }
+                        int total = 0;
+                        for (int i = 0; i < 16; i++)
+                        {
+                            int bestDist = 0x7FFFFFFF;
+                            for (int j = 0; j < nPal; j++)
+                            {
+                                int d = 0;
+                                for (int k = 0; k < 3; k++)
+                                    d += (px[i][k] - p[j][k]) * (px[i][k] - p[j][k]);
+                                if (d < bestDist)
+                                    bestDist = d;
+                            }
+                            total += bestDist;
+                        }
+                        return total;
+                    };
+                    if (blockErr(sc0, sc1) < blockErr(c0, c1))
+                    {
+                        c0 = sc0;
+                        c1 = sc1;
+                    }
+                }
+            }
             UInt32 indices = 0;
             if (c0 != c1)
             {
@@ -302,8 +425,8 @@ static void EncodeDXT(D3DFORMAT eFormat, const UInt8* pRGBA, UInt32 w, UInt32 h,
                 Expand565(c1, pal[1]);
                 for (int k = 0; k < 3; k++)
                 {
-                    pal[2][k] = (UInt8)((2 * pal[0][k] + pal[1][k]) / 3);
-                    pal[3][k] = (UInt8)((pal[0][k] + 2 * pal[1][k]) / 3);
+                    pal[2][k] = (UInt8)((2 * pal[0][k] + pal[1][k] + 1) / 3);
+                    pal[3][k] = (UInt8)((pal[0][k] + 2 * pal[1][k] + 1) / 3);
                 }
                 for (int i = 0; i < 16; i++)
                 {
