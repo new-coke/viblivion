@@ -23,6 +23,29 @@ const float NiDX9LightManager::LightEntry::ms_fRangeMax = NiSqrt(FLT_MAX);
 // FUNCTION PC1.2.1 0x00775FA0 XB1.2.1 ? PC1.2 0x008B7180 PC1.1 0x006DAE10 PC1.0 0x006DAE60 XB1.0 ?.
 UInt32 NiDX9LightManager::GetFreeLightIndex()
 {
+#ifdef VIBLIVION
+    UInt32 scanned = 0;
+    UInt32 result = 0;
+    bool found = false;
+    do
+    {
+        UInt32 index = m_uiNextAvailableIndex;
+        UInt32 word = index >> 5;
+        UInt32 bit = 1u << (index & 0x1F);
+        UInt32 bits = m_auiValidIndices[word];
+        if (!(bit & bits))
+        {
+            m_auiValidIndices[word] = bits | bit;
+            result = index;
+            found = true;
+        }
+        m_uiNextAvailableIndex++;
+        if (m_uiNextAvailableIndex == 4096)
+            m_uiNextAvailableIndex = 0;
+    }
+    while (!found && ++scanned < 4096);
+    return result;
+#else
     UInt32 result = m_uiNextAvailableIndex;
     bool found = false;
     do
@@ -42,6 +65,7 @@ UInt32 NiDX9LightManager::GetFreeLightIndex()
     }
     while (!found);
     return result;
+#endif
 }
 
 // Name & args src: Gamebryo 1.2.2.6. Locals src: Gamebryo 2.3.0.1.
@@ -235,7 +259,11 @@ NiDX9LightManager::~NiDX9LightManager() throw()
         m_kLights.RemoveAt(light);
         light->m_pvRendererData = 0;
         UInt32 index = entry->m_iIndex;
+#ifdef VIBLIVION
+        UInt32 bit = 1u << (index & 0x1F);
+#else
         UInt32 bit = 1 << (index & 0x1F);
+#endif
         UInt32 word = index >> 5;
         m_auiValidIndices[word] = m_auiValidIndices[word] & ~bit;
         delete entry;
@@ -495,7 +523,11 @@ void NiDX9LightManager::RemoveLight(NiLight& light)
         m_kDeviceLights.Remove(lightPointer);
         light.m_pvRendererData = 0;
         UInt32 index = entry->m_iIndex;
+#ifdef VIBLIVION
+        UInt32 bit = 1u << (index & 0x1F);
+#else
         UInt32 bit = 1 << (index & 0x1F);
+#endif
         UInt32 word = index >> 5;
         m_auiValidIndices[word] = m_auiValidIndices[word] & ~bit;
         delete entry;
@@ -507,7 +539,11 @@ void NiDX9LightManager::RemoveLight(NiLight& light)
         m_kDeviceLights.Remove(lightPointer);
         light.m_pvRendererData = 0;
         UInt32 index = found->m_iIndex;
+#ifdef VIBLIVION
+        UInt32 bit = 1u << (index & 0x1F);
+#else
         UInt32 bit = 1 << (index & 0x1F);
+#endif
         UInt32 word = index >> 5;
         m_auiValidIndices[word] = m_auiValidIndices[word] & ~bit;
     }
@@ -532,5 +568,9 @@ void NiDX9LightManager::ReleaseLights()
         light->m_pvRendererData = 0;
         delete entry;
     }
+#ifdef VIBLIVION
+    m_uiNextAvailableIndex = 0;
+    memset(m_auiValidIndices, 0, sizeof(m_auiValidIndices));
+#endif
 }
 
