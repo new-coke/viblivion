@@ -1222,7 +1222,7 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 	UInt16 strLength{};
 	UInt8 modIndex{}, keyType{};
 	bool bPacked{ false };
-	std::array<char, kMaxMessageLength> buffer{};
+	std::string buffer;
 	bool bContinue{ true };
 
 	UInt32 lastIndexRead = 0;
@@ -1335,9 +1335,10 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 					else
 					{
 						intfc->ReadRecordData(&strLength, sizeof(strLength));
-						intfc->ReadRecordData(buffer.data(), strLength);
-						buffer[strLength] = 0;
-						newKey = std::string(buffer.data());
+						buffer.assign(strLength, '\0');
+						UInt32 nRead = strLength ? intfc->ReadRecordData(&buffer[0], strLength) : 0;
+						buffer.resize(nRead);
+						newKey = std::string(buffer.c_str());
 					}
 
 					UInt8 elemType;
@@ -1359,9 +1360,10 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 						case kDataType_String:
 						{
 							intfc->ReadRecordData(&strLength, sizeof(strLength));
-							intfc->ReadRecordData(buffer.data(), strLength);
-							buffer[strLength] = 0;
-							SetElementString(arrayID, newKey, std::string(buffer.data()));
+							buffer.assign(strLength, '\0');
+							UInt32 nRead = strLength ? intfc->ReadRecordData(&buffer[0], strLength) : 0;
+							buffer.resize(nRead);
+							SetElementString(arrayID, newKey, std::string(buffer.c_str()));
 							break;
 						}
 						case kDataType_Array:

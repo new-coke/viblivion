@@ -23,8 +23,8 @@ class StringVar
 	std::wstring data;
 	UInt8		owningModIndex;
 	std::unique_ptr<const char[]> multibyte_ptr;
-	size_t	multibyte_len;
-	bool modified;
+	size_t	multibyte_len = 0;
+	bool modified = true;
 public:
 	StringVar(const char* in_data, UInt32 in_refID);
 

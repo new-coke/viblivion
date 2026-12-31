@@ -260,8 +260,9 @@ static bool Cmd_sv_ToNumeric_Execute(COMMAND_ARGS)
 	StringVar* strVar = g_StringMap.Get(strID);
 	if (strVar)
 	{
-		const auto [ cStr, _] = strVar->GetCString();
-		result = strtod(cStr + startPos, NULL);
+		const auto [ cStr, len ] = strVar->GetCString();
+		if (cStr && startPos < strlen(cStr))
+			result = strtod(cStr + startPos, NULL);
 	}
 
 	return true;
@@ -342,7 +343,7 @@ static bool Cmd_ToUpper_Execute(COMMAND_ARGS)
 	UInt32 character = 0;
 	result = 0;
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &character))
-		result = toupper(character);
+		result = (character <= 0xFF) ? toupper((unsigned char)character) : character;
 
 	return true;
 }
@@ -352,7 +353,7 @@ static bool Cmd_ToLower_Execute(COMMAND_ARGS)
 	UInt32 character = 0;
 	result = 0;
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &character))
-		result = tolower(character);
+		result = (character <= 0xFF) ? tolower((unsigned char)character) : character;
 
 	return true;
 }
@@ -365,7 +366,7 @@ static bool Cmd_CharToAscii_Execute(COMMAND_ARGS)
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &buffer))
 		if (strlen(buffer) == 1)
-			result = *buffer;
+			result = (unsigned char)*buffer;
 
 	return true;
 }

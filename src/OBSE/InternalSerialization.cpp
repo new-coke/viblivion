@@ -25,23 +25,27 @@ void SaveModList(OBSESerializationInterface* obse)
 	}
 }
 
-static UInt8	s_preloadModRefIDs[0xFF];
+static UInt8	s_preloadModRefIDs[0x100];
 static UInt8	s_numPreloadMods = 0;
+static bool		s_preloaded = false;
+static bool		s_hadGameSession = false;
 
 bool ReadModListFromCoSave(OBSESerializationInterface * intfc)
 {
 	_MESSAGE("Reading mod list from co-save");
 
-	char name[0x104] = { 0 };
+	std::string name;
 	UInt16 nameLen = 0;
 
 	intfc->ReadRecordData(&s_numPreloadMods, sizeof(s_numPreloadMods));
 	for (UInt32 i = 0; i < s_numPreloadMods; i++) {
+		nameLen = 0;
 		intfc->ReadRecordData(&nameLen, sizeof(nameLen));
-		intfc->ReadRecordData(&name, nameLen);
-		name[nameLen] = 0;
+		name.assign(nameLen, '\0');
+		UInt32 nRead = nameLen ? intfc->ReadRecordData(&name[0], nameLen) : 0;
+		name.resize(nRead);
 
-		s_preloadModRefIDs[i] = GetModIndexByName(name);
+		s_preloadModRefIDs[i] = GetModIndexByName(name.c_str());
 	}
 	return true;
 }
@@ -117,15 +121,20 @@ void SaveGlobals (OBSESerializationInterface* obse)
 void ReadGlobals (OBSESerializationInterface* obse, UInt32 dataLen)
 {
 	_MESSAGE ("Reading globals\n");
-	while (dataLen > 0) {
-		UInt8 globId;
-		obse->ReadRecordData (&globId, sizeof (globId));
+	while (dataLen >= sizeof(UInt8)) {
+		UInt8 globId = 0;
+		if (obse->ReadRecordData (&globId, sizeof (globId)) < sizeof(globId))
+			break;
 		dataLen -= sizeof (globId);
 
 		switch (globId) {
 			case kOBSEGlobal_MovementSpeedModifier:
 				{
-					double mod;
+					if (dataLen < sizeof(double)) {
+						dataLen = 0;
+						break;
+					}
+					double mod = 0;
 					obse->ReadRecordData (&mod, sizeof (mod));
 					dataLen -= sizeof (mod);
 					ModPlayerMovementSpeed (mod, true);
@@ -133,7 +142,11 @@ void ReadGlobals (OBSESerializationInterface* obse, UInt32 dataLen)
 				break;
 			case kOBSEGlobal_SpellEffectivenessModifier:
 				{
-					double mod;
+					if (dataLen < sizeof(double)) {
+						dataLen = 0;
+						break;
+					}
+					double mod = 0;
 					obse->ReadRecordData (&mod, sizeof (mod));
 					dataLen -= sizeof (mod);
 					ModPlayerSpellEffectiveness (mod, true);
@@ -141,6 +154,7 @@ void ReadGlobals (OBSESerializationInterface* obse, UInt32 dataLen)
 				break;
 			default:
 				_MESSAGE ("ReadGlobals >> Unexpected global ID %d\n", globId);
+				dataLen = 0;
 				break;
 		}
 	}
@@ -204,24 +218,33 @@ void Core_LoadCallback(void * reserved)
 void Core_NewGameCallback(void * reserved)
 {
 	ResetGlobals ();
-	g_ArrayMap.Clean();
-	g_StringMap.Clean();
-
-	// below are commented out because it is possible for quest scripts to create string/array vars during
-	// main menu - in which case they would get obliterated when a new game is started.
-
+	if (s_hadGameSession) {
+		// Starting a new game (or loading a save without a .obse co-save) after an active session:
+		// clear all string/array vars so the previous session's data cannot leak into the new playthrough.
+		g_ArrayMap.Reset(&g_OBSESerializationInterface);
+		g_StringMap.Reset(&g_OBSESerializationInterface);
+	}
+	else {
+		// First new game from main menu: preserve any vars created by main-menu quest scripts.
+		g_ArrayMap.Clean();
+		g_StringMap.Clean();
+		s_hadGameSession = true;
+	}
 }
 
 void Core_PostLoadCallback(bool bLoadSucceeded)
 {
-	g_ArrayMap.PostLoad(bLoadSucceeded);
-	g_StringMap.PostLoad(bLoadSucceeded);
+	if (s_preloaded) {
+		g_ArrayMap.PostLoad(bLoadSucceeded);
+		g_StringMap.PostLoad(bLoadSucceeded);
+		s_preloaded = false;
+	}
+	if (bLoadSucceeded)
+		s_hadGameSession = true;
 }
 
 void Core_PreloadCallback(void * reserved)
 {
-	// this is invoked only if at least one other plugin registers a preload callback
-	
 	// reset refID fixup table. if save made prior to 0019, this will remain empty
 	s_numPreloadMods = 0;	// no need to zero out table - unloaded mods will be set to 0xFF below
 
@@ -229,6 +252,7 @@ void Core_PreloadCallback(void * reserved)
 
 	g_ArrayMap.Preload();
 	g_StringMap.Preload();
+	s_preloaded = true;
 
 	UInt32 type, version, length;
 

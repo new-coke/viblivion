@@ -475,7 +475,19 @@ void HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback
 	if(!s_currentFile.Open(savePath.c_str()))
 	{
 		_MESSAGE("HandleLoadGame: couldn't open file (%s), probably doesn't exist", savePath.c_str());
-		if (!s_preloading) {
+		if (s_preloading) {
+			// Back up and clear current co-save state even when loading a vanilla save with no .obse file.
+			for (PluginCallbackList::iterator iter = s_pluginCallbacks.begin(); iter != s_pluginCallbacks.end(); ++iter)
+			{
+				if ((*iter).*callback)
+				{
+					s_pluginHeader.numChunks = 0;
+					s_chunkOpen = false;
+					((*iter).*callback)(NULL);
+				}
+			}
+		}
+		else {
 			HandleNewGame();	// treat this as a new game
 		}
 
@@ -523,7 +535,7 @@ void HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback
 
 				// find the corresponding plugin
 				UInt32	pluginIdx = (s_pluginHeader.opcodeBase == kObseOpcodeBase) ? 0 : g_pluginManager.LookupHandleFromBaseOpcode(s_pluginHeader.opcodeBase);
-				if(pluginIdx != kPluginHandle_Invalid)
+				if(pluginIdx != kPluginHandle_Invalid && pluginIdx < s_pluginCallbacks.size())
 				{
 					s_pluginCallbacks[pluginIdx].hadData = true;
 
@@ -540,6 +552,11 @@ void HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback
 
 						s_currentFile.Skip(s_pluginHeader.length);
 					}
+				}
+				else if (pluginIdx != kPluginHandle_Invalid)
+				{
+					_WARNING("plugin %s has data in save file but no handler", g_pluginManager.GetPluginNameFromHandle(pluginIdx));
+					s_currentFile.Skip(s_pluginHeader.length);
 				}
 				else
 				{

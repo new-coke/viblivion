@@ -26,30 +26,36 @@ std::tuple<char*, UInt32> ConvertToMultibyteString(const wchar_t* widestring) {
 
 StringVar::StringVar(const char* in_data, UInt32 in_refID)
 {
-	wchar_t* widestring = ConvertToWideString(in_data);
+	wchar_t* widestring = ConvertToWideString(in_data ? in_data : "");
 	data = std::wstring(widestring);
 	delete[] widestring;
 	owningModIndex = in_refID >> 24;
+	multibyte_len = 0;
+	modified = true;
 }
 
 std::string StringVar::String() {
 	auto [string, size] = ConvertToMultibyteString(data.c_str());
-	return std::string(string);
+	std::string out(string);
+	delete[] string;
+	return out;
 }
 
 const std::tuple<const char*, const UInt16> StringVar::GetCString()
 {
-	if (modified == true || multibyte_ptr.get() == nullptr) {
+	if (modified || multibyte_ptr.get() == nullptr) {
 		auto [string, size] = ConvertToMultibyteString(data.c_str());
 		multibyte_ptr = std::unique_ptr<const char[]>(string);
-		multibyte_len =  size;
+		multibyte_len = size > 0 ? size - 1 : 0;
+		modified = false;
 	}
-	return { multibyte_ptr.get(), (UInt16)multibyte_len };
+	UInt16 cappedLen = multibyte_len > 0xFFFF ? 0xFFFF : (UInt16)multibyte_len;
+	return { multibyte_ptr.get(), cappedLen };
 }
 
 void StringVar::Set(const char* newString)
 {
-	wchar_t* widestring = ConvertToWideString(newString);
+	wchar_t* widestring = ConvertToWideString(newString ? newString : "");
 	data = std::wstring(widestring);
 	delete[] widestring;
 	modified = true;
@@ -108,11 +114,10 @@ UInt32 StringVar::Find(char* subString, UInt32 startPos, UInt32 numChars, bool b
 {
 	UInt32 pos = -1;
 
-	if (numChars + startPos >= GetLength())
-		numChars = GetLength() - startPos;
-
 	if (startPos < GetLength())
 	{
+		if (numChars >= GetLength() - startPos)
+			numChars = GetLength() - startPos;
 		std::wstring source = data.substr(startPos, numChars);
 		wchar_t* wide = ConvertToWideString(subString);
 		if (!bCaseSensitive)
@@ -122,9 +127,9 @@ UInt32 StringVar::Find(char* subString, UInt32 startPos, UInt32 numChars, bool b
 		}
 
 		 //pos = data.substr(startPos, numChars).find(subString);	//returns -1 if not found
-		pos = source.find(wide);
-		if (pos != -1)
-			pos += startPos;
+		size_t found = source.find(wide);
+		if (found != std::wstring::npos)
+			pos = (UInt32)found + startPos;
 		delete[] wide;
 	}
 
@@ -133,11 +138,11 @@ UInt32 StringVar::Find(char* subString, UInt32 startPos, UInt32 numChars, bool b
 
 UInt32 StringVar::Count(char* subString, UInt32 startPos, UInt32 numChars, bool bCaseSensitive)
 {
-	if (numChars + startPos >= GetLength())
-		numChars = GetLength() - startPos;
-
 	if (startPos >= GetLength())
 		return 0;
+
+	if (numChars >= GetLength() - startPos)
+		numChars = GetLength() - startPos;
 
 	std::wstring source = data.substr(startPos, numChars);	//only count occurences beginning before endPos
 
@@ -175,7 +180,7 @@ UInt32 StringVar::Replace(char* toReplace, const char* replaceWith, UInt32 start
 	// calc length of substring
 	if (startPos >= GetLength())
 		return 0;
-	else if (numChars + startPos > GetLength())
+	else if (numChars > GetLength() - startPos)
 		numChars = GetLength() - startPos;
 
 	UInt32 numReplaced = 0;
@@ -240,24 +245,26 @@ UInt32 StringVar::Replace(char* toReplace, const char* replaceWith, UInt32 start
 
 void StringVar::Erase(UInt32 startPos, UInt32 numChars)
 {
-	if (numChars + startPos >= GetLength())
-		numChars = GetLength() - startPos;
-
 	if (startPos < GetLength())
+	{
+		if (numChars >= GetLength() - startPos)
+			numChars = GetLength() - startPos;
 		data.erase(startPos, numChars);
+	}
 	modified = true;
 
 }
 
 std::string StringVar::SubString(UInt32 startPos, UInt32 numChars)
 {
-	if (numChars + startPos >= GetLength())
-		numChars = GetLength() - startPos;
-
 	if (startPos < GetLength()) {
+		if (numChars >= GetLength() - startPos)
+			numChars = GetLength() - startPos;
 		std::wstring sub = data.substr(startPos, numChars);
-		auto [string, _] = ConvertToMultibyteString(sub.data());
-		return std::string(string);
+		auto [string, _] = ConvertToMultibyteString(sub.c_str());
+		std::string out(string);
+		delete[] string;
+		return out;
 	}
 	else
 		return "";
@@ -271,15 +278,16 @@ UInt8 StringVar::GetOwningModIndex()
 UInt32 StringVar::GetCharType(char ch)
 {
 	UInt32 charType = 0;
-	if (isalpha(ch))
+	unsigned char uch = (unsigned char)ch;
+	if (isalpha(uch))
 		charType |= kCharType_Alphabetic;
-	if (isdigit(ch))
+	if (isdigit(uch))
 		charType |= kCharType_Digit;
-	if (ispunct(ch))
+	if (ispunct(uch))
 		charType |= kCharType_Punctuation;
-	if (isprint(ch))
+	if (isprint(uch))
 		charType |= kCharType_Printable;
-	if (isupper(ch))
+	if (isupper(uch))
 		charType |= kCharType_Uppercase;
 
 	return charType;
@@ -324,7 +332,7 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 	_MESSAGE("Loading strings");
 	UInt32 type, length, version, stringID, tempRefID;
 	UInt8 modIndex;
-	char buffer[kMaxMessageLength] = { 0 };
+	std::string buffer;
 
 	Clean();
 
@@ -355,6 +363,7 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 
 			break;
 		case 'STVR':
+		{
 			intfc->ReadRecordData(&modIndex, sizeof(modIndex));
 			if (!intfc->ResolveRefID(modIndex << 24, &tempRefID))
 			{
@@ -372,15 +381,16 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 				_MESSAGE("Unrecognized version for STVR record. Version %u, expected max version 1", version);
 				break;
 			}
-			intfc->ReadRecordData(buffer, strLen);
-			buffer[strLen] = 0;
+			buffer.assign(strLen, '\0');
+			UInt32 nRead = strLen ? intfc->ReadRecordData(&buffer[0], strLen) : 0;
+			buffer.resize(nRead);
 
-			Insert(stringID, new StringVar(buffer, tempRefID));
+			Insert(stringID, new StringVar(buffer.c_str(), tempRefID));
 			modVarCounts[modIndex] += 1;
 			if (modVarCounts[modIndex] == varCountThreshold) {
 				exceededMods.insert(modIndex);
 			}
-					
+		}
 			break;
 		default:
 			_MESSAGE("Error loading string map: unhandled chunk type %d", type);
