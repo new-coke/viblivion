@@ -287,6 +287,33 @@ void BSShader::SetupDefaultStage(NiD3DTextureStage* apStage, UInt32 aiStageNum, 
     apStage->SetFilterMode(NiTexturingProperty::FILTER_TRILERP);
 }
 
+#ifdef VIBLIVION
+// Keep 1:1 and non-upscale passes on FILTER_NEAREST with the caller's exact half-texel offset;
+// when upscaling a scaled scene (Ws x Hs -> W x H), bilinearly filter and center on target pixels
+// so resolved MSAA edges stay smooth instead of stair-stepping or shifting top-left.
+void BSShader::ConfigureImageSpaceUpscale(BSRenderedTexture* apSource, BSRenderedTexture* apTarget,
+    NiD3DTextureStage* apStage, float afRatioX, float afRatioY, float& arHalfX, float& arHalfY, bool abAllowLinear)
+{
+    if (!apSource)
+        return;
+    NiRenderTargetGroup* pTgt =
+        apTarget ? apTarget->GetRenderTargetGroup() : NiRenderer::GetRenderer()->GetDefaultRenderTargetGroup();
+    UInt32 uiSrcW = apSource->GetWidth();
+    UInt32 uiSrcH = apSource->GetHeight();
+    UInt32 uiTgtW = pTgt ? pTgt->GetWidth(0) : uiSrcW;
+    UInt32 uiTgtH = pTgt ? pTgt->GetHeight(0) : uiSrcH;
+    bool bUpscale = (uiSrcW < uiTgtW || uiSrcH < uiTgtH);
+    if (apStage)
+        apStage->SetFilterMode(
+            (bUpscale && abAllowLinear) ? NiTexturingProperty::FILTER_BILERP : NiTexturingProperty::FILTER_NEAREST);
+    if (bUpscale)
+    {
+        arHalfX = (0.5f / (float)uiTgtW) * afRatioX;
+        arHalfY = (0.5f / (float)uiTgtH) * afRatioY;
+    }
+}
+#endif
+
 // Name & args src: FNV PDB.
 // FUNCTION PC1.2.1 0x00801210 XB1.2.1 0x826DDCB0 PC1.2 0x00810700 PC1.1 0x008B1290 PC1.0 0x008B0740 XB1.0 ?.
 void GenerateCachePath(char* apCachePath, const char* apFileName, const char* apCacheName, const char* apExtension)

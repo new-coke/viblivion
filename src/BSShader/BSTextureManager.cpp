@@ -198,10 +198,15 @@ void BSTextureManager::PrecreateTextures(NiRenderer* apRenderer)
     }
     if (BSShaderManager::bImageSpaceEffects)
     {
+#ifdef VIBLIVION
+        apTargets[10] = BorrowRenderedTexture(
+            ((NiD3DRenderer*)BSShaderManager::pRenderer), BSTextureManager::TEX_IMAGESPACE_SWAP);
+#else
         NiRenderer* pOwner = ((NiD3DRenderer*)BSShaderManager::pRenderer);
         UInt32 uiWidth = BSShaderManager::pRenderer->GetDefaultRenderTargetGroup()->GetWidth(0);
         UInt32 uiHeight = pOwner->GetDefaultRenderTargetGroup()->GetHeight(0);
         apTargets[10] = BorrowRenderedTexture(pOwner, uiWidth, uiHeight, 0x26, 0, 0);
+#endif
     }
     else
         apTargets[10] = 0;
@@ -487,8 +492,15 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     case 3:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);
         *apuiHeight = apOwner->GetDefaultRenderTargetGroup()->GetHeight(0);
+#ifdef VIBLIVION
+        FpsUnlock::SceneTargetSize(*apuiWidth, *apuiHeight);
+#endif
         *apuiType = 0x26;
+#ifdef VIBLIVION
+        *apuiFormat = BSShaderManager::bHDR ? 0x71 : 0;
+#else
         *apuiFormat = 0;
+#endif
         return;
     case 4:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);

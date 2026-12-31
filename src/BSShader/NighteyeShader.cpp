@@ -206,6 +206,11 @@ void NighteyeShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSourc
     afTexRatio0[1] = fRatioY;
     afTexRatio0[2] = fHalfX + 0.0f;
     afTexRatio0[3] = 0.0f + fHalfY;
+#ifdef VIBLIVION
+    BSShader::ConfigureImageSpaceUpscale(*appSource, *appTarget,
+        spPass9C[0] ? (NiD3DTextureStage*)spPass9C[0]->m_kStages.GetAt(0) : 0, fRatioX, fRatioY, afTexRatio0[2],
+        afTexRatio0[3]);
+#endif
     if (abFullRect)
     {
         kRect.m_right = 1.0f;

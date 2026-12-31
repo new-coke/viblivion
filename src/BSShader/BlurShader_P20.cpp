@@ -399,6 +399,11 @@ void BlurShader_P20::Render(NiGeometry* apGeometry, BSRenderedTexture** appSourc
     g_afBlurP20Constant1[1] = fRatioY;
     g_afBlurP20Constant1[2] = fSrcX;
     g_afBlurP20Constant1[3] = fSrcY;
+#ifdef VIBLIVION
+    if (*appSource)
+        BSShader::ConfigureImageSpaceUpscale(
+            *appSource, *appTarget, 0, fRatioX, fRatioY, g_afBlurP20Constant1[2], g_afBlurP20Constant1[3]);
+#endif
     switch (BlurShader::iBlendType)
     {
     case BlurShader::BLEND_BASE_ONLY:

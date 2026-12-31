@@ -111,6 +111,13 @@ void RefractionShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSou
     afTexRatio1[0] = fRatioX;
     afTexRatio1[1] = fRatioY;
     afTexRatio1[2] = fInvWidth + 0.0f;
+#ifdef VIBLIVION
+    BSShader::ConfigureImageSpaceUpscale(*appSource, *appTarget,
+        aspPass9C[0] ? (NiD3DTextureStage*)aspPass9C[0]->m_kStages.GetAt(0) : 0, fRatioX, fRatioY, afTexRatio0[2],
+        afTexRatio0[3]);
+    afTexRatio1[2] = afTexRatio0[2];
+    afTexRatio1[3] = afTexRatio0[3];
+#endif
     uiMode = 0;
     if (abFullRect)
     {

@@ -434,18 +434,34 @@ void CopyShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, B
         else
             BSRenderedTexture::Start(1, 0);
     }
+#ifdef VIBLIVION
+    NiD3DTextureStage* pStage = spPass[0] ? (NiD3DTextureStage*)spPass[0]->m_kStages.GetAt(0) : 0;
+#endif
     if (g_spCopyOverlayTexture)
     {
+#ifdef VIBLIVION
+        if (pStage)
+            pStage->SetFilterMode(NiTexturingProperty::FILTER_NEAREST);
+#endif
         uiMode = 2;
         NiRenderer::GetRenderer()->SetScreenSpaceCameraData((const NiRect<float>*)&kRect);
     }
     else if (g_spCopySourceTexture)
     {
+#ifdef VIBLIVION
+        if (pStage)
+            pStage->SetFilterMode(NiTexturingProperty::FILTER_NEAREST);
+#endif
         uiMode = 1;
         NiRenderer::GetRenderer()->SetScreenSpaceCameraData((const NiRect<float>*)&kRect);
     }
     else
     {
+#ifdef VIBLIVION
+        if (*appSource)
+            BSShader::ConfigureImageSpaceUpscale(
+                *appSource, *appTarget, pStage, fRatioX, fRatioY, afTexRatio0[2], afTexRatio0[3]);
+#endif
         uiMode = 0;
         SetRenderedTexture(*appSource);
         NiRenderer::GetRenderer()->SetScreenSpaceCameraData((const NiRect<float>*)&kRect);
@@ -628,7 +644,8 @@ void BSImageSpaceRenderer::RenderEffects(NiRenderer* apOwner, BSRenderedTexture*
     {
 #ifdef VIBLIVION
         if (pFsr)
-            m_spTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(apOwner, uiSceneW, uiSceneH, 0x06, 0, 0);
+            m_spTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(
+                apOwner, uiSceneW, uiSceneH, 0x06, BSShaderManager::bHDR ? 0x71 : 0, 0);
         else
 #endif
         m_spTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(apOwner, BSTextureManager::TEX_IMAGESPACE_SWAP);

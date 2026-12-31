@@ -158,6 +158,11 @@ public:
     // Name & args src: FNV PDB.
     // FUNCTION PC1.2.1 0x00801110 XB1.2.1 0x826DDB18 PC1.2 0x00810600 PC1.1 0x008B1190 PC1.0 0x008B0640 XB1.0 ?.
     static void SetupDefaultStage(NiD3DTextureStage* apStage, UInt32 auiTexCoordIndex, UInt32 auiAddressMode, UInt32 auiFilterMode);
+#ifdef VIBLIVION
+    static void ConfigureImageSpaceUpscale(BSRenderedTexture* apSource, BSRenderedTexture* apTarget,
+        NiD3DTextureStage* apStage, float afRatioX, float afRatioY, float& arHalfX, float& arHalfY,
+        bool abAllowLinear = true);
+#endif
 };
 
 // Type location src: inferred.

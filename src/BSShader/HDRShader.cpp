@@ -927,6 +927,12 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
 #else
     g_afHDRTexRatio1[3] = 0.5 / (float)uiH + 0.0;
 #endif
+#ifdef VIBLIVION
+    if (*appSource && aspPasses[9])
+        BSShader::ConfigureImageSpaceUpscale(*appSource, *appTarget,
+            (NiD3DTextureStage*)aspPasses[9]->m_kStages.GetAt(1), g_afHDRTexRatio1[0], g_afHDRTexRatio1[1],
+            g_afHDRTexRatio1[2], g_afHDRTexRatio1[3], BSShaderManager::bFPFiltering);
+#endif
     if (abFullRect)
     {
         kRect.m_right = 1.0f;

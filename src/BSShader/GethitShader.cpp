@@ -386,6 +386,11 @@ void GethitShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource,
     g_afGethitTexRatio0[1] = fRatioY;
     g_afGethitTexRatio0[2] = fHalfX + 0.0f;
     g_afGethitTexRatio0[3] = 0.0f + fHalfY;
+#ifdef VIBLIVION
+    BSShader::ConfigureImageSpaceUpscale(*appSource, *appTarget,
+        spPass[0] ? (NiD3DTextureStage*)spPass[0]->m_kStages.GetAt(0) : 0, fRatioX, fRatioY, g_afGethitTexRatio0[2],
+        g_afGethitTexRatio0[3]);
+#endif
     g_afGethitTexRatio1[0] = 1.0f;
     g_afGethitTexRatio1[1] = 1.0f;
     g_afGethitTexRatio1[2] = 0.0f;
