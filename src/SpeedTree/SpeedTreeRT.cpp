@@ -98,6 +98,9 @@
 #include "TESShared/FileIO/BSFile.h"
 #include "TESShared/SpeedTree/BSTreeModel.h"
 #include <time.h>
+#ifdef VIBLIVION
+#include <mutex>
+#endif
 #ifndef _WIN32
 #include <stdexcept>
 // MSVC's std::exception takes a message; libstdc++'s does not.
@@ -124,6 +127,20 @@ float CSpeedTreeRT::m_fHorizontalFadeStartAngle = 30.0f;
 float CSpeedTreeRT::m_fHorizontalFadeEndAngle = 60.0f;
 // GLOBAL PC1.2.1 0x00B2B604 XB1.2.1 0x82A50188 PC1.2 0x00B2F7D8 PC1.1 0x00AE82A8 PC1.0 0x00AD2C98 XB1.0 ?. Name src: SpeedTreeRT 1.6.0
 float CSpeedTreeRT::m_fHorizontalFadeValue = 84.0f;
+
+#ifdef VIBLIVION
+namespace
+{
+    // Serializes CSpeedTreeRT shared instance/unique-tree vectors and refcounts across
+    // main-thread cell unload/update and IOManager QueuedTreeModel::Run (G-215).
+    // Heap-allocated so static teardown order at process exit can never hit a destroyed mutex.
+    std::recursive_mutex& SpeedTreeInstanceLock( )
+    {
+        static std::recursive_mutex* const s_pLock = new std::recursive_mutex( );
+        return *s_pLock;
+    }
+}
+#endif
 
 // INIT PC1.2.1 0x00A10C50 XB1.2.1 ? PC1.2 0x00A0CA00 PC1.1 0x009EECD0 PC1.0 0x009DD680 XB1.0 ?.
 // DEST PC1.2.1 0x00A26EB0 XB1.2.1 ? PC1.2 0x00A27650 PC1.1 0x009FB550 PC1.0 0x009E9EE0 XB1.0 ?.
@@ -531,8 +548,16 @@ CSpeedTreeRT::CSpeedTreeRT( ) :
         m_pFrondGeometry = new CIndexedGeometry(m_pWindEngine, true);
 
         // add to global tree list
+#ifdef VIBLIVION
+        {
+            std::lock_guard<std::recursive_mutex> kLock(SpeedTreeInstanceLock( ));
+            SInstanceList::m_vUniqueTrees.push_back(this);
+            m_uiAllRefCount++;
+        }
+#else
         SInstanceList::m_vUniqueTrees.push_back(this);
         m_uiAllRefCount++;
+#endif
 
         CIdvBranch::SetLightingEngine(m_pLightingEngine);
 
@@ -608,6 +633,9 @@ CSpeedTreeRT::CSpeedTreeRT(const CSpeedTreeRT* pOrig) :
         st_assert(m_pInstanceRefCount);
 
         // add to parent's instance list
+#ifdef VIBLIVION
+        std::lock_guard<std::recursive_mutex> kLock(SpeedTreeInstanceLock( ));
+#endif
         m_pInstanceList->m_vInstances.push_back(this);
 
         // copy horizontal billboard coordinates
@@ -634,6 +662,9 @@ CSpeedTreeRT::CSpeedTreeRT(const CSpeedTreeRT* pOrig) :
 // FUNCTION PC1.2.1 0x0078C9B0 XB1.2.1 0x826A1F00 PC1.2 0x0092E160 PC1.1 0x0093CF10 PC1.0 0x0093CDB0 XB1.0 ?.
 CSpeedTreeRT::~CSpeedTreeRT( )
 {
+#ifdef VIBLIVION
+    std::lock_guard<std::recursive_mutex> kLock(SpeedTreeInstanceLock( ));
+#endif
     // delete tree from global tree list (if not an instance)
     if (!m_pInstanceData)
     {
@@ -655,7 +686,12 @@ CSpeedTreeRT::~CSpeedTreeRT( )
         st_assert(m_pInstanceList);
         vector<CSpeedTreeRT*>::iterator iFind = find(m_pInstanceList->m_vInstances.begin( ), m_pInstanceList->m_vInstances.end( ), this);
         st_assert(iFind != m_pInstanceList->m_vInstances.end( ));
+#ifdef VIBLIVION
+        if (iFind != m_pInstanceList->m_vInstances.end( ))
+            (void) m_pInstanceList->m_vInstances.erase(iFind);
+#else
         (void) m_pInstanceList->m_vInstances.erase(iFind);
+#endif
 
         // delete the data
         delete m_pInstanceData;
@@ -1737,6 +1773,9 @@ void CSpeedTreeRT::ComputeWindEffects(bool bBranches, bool bLeaves, bool bFronds
 {
     try
     {
+#ifdef VIBLIVION
+        std::lock_guard<std::recursive_mutex> kLock(SpeedTreeInstanceLock( ));
+#endif
         float fHighestLod = -1.0f;
 
         // branches
@@ -2637,6 +2676,9 @@ void CSpeedTreeRT::NotifyAllTreesOfEvent(int nMessage)
 {
     try
     {
+#ifdef VIBLIVION
+        std::lock_guard<std::recursive_mutex> kLock(SpeedTreeInstanceLock( ));
+#endif
         for (vector<CSpeedTreeRT*>::iterator i = SInstanceList::m_vUniqueTrees.begin( ); i != SInstanceList::m_vUniqueTrees.end( ); ++i)
         {
             if (nMessage == STIE_CLIENT_CHANGED_WIND)
