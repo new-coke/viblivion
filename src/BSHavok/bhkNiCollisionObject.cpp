@@ -317,6 +317,9 @@ void bhkNiCollisionObject::CopyMembers(bhkNiCollisionObject* apDest, NiCloningPr
 {
     NiCollisionObject::CopyMembers(apDest, arCloneData);
     apDest->m_uFlags = m_uFlags;
+#ifdef VIBLIVION
+    bhkSerializable::CloneCrit.Lock();
+#endif
     NiPointer<bhkWorldObject> spmyObject = spWorldObject;
     if (spmyObject)
     {
@@ -330,6 +333,9 @@ void bhkNiCollisionObject::CopyMembers(bhkNiCollisionObject* apDest, NiCloningPr
         spcopyObject = 0;
         spmyObject = 0;
     }
+#ifdef VIBLIVION
+    bhkSerializable::CloneCrit.Unlock();
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6. Args & locals src: OR PDB.

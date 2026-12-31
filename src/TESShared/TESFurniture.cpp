@@ -171,7 +171,12 @@ void TESFurniture::VerifyMarkers()
         return;
     if (!iFurnFlags)
     {
+#ifdef VIBLIVION
+        NiPointer<NiAVObject> sp3D = Clone3D(0);
+        if (!BSFurnitureMarker::Find((NiObjectNET*)sp3D.m_pObject))
+#else
         if (!BSFurnitureMarker::Find((NiObjectNET*)Clone3D(0)))
+#endif
             Warning("No FurnitureMarkers found in '%s'.", GetModel());
         else
             Warning("You have not selected any FurnitureMarkers for '%s'.", GetFormEditorID());

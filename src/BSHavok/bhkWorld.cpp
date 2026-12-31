@@ -1545,6 +1545,9 @@ bool bhkWorld::AddObjectsAndMoveController(NiAVObject* apObject, NiAVObject* apR
                 bres = true;
                 if (apRoot != apObject)
                 {
+#ifdef VIBLIVION
+                    bhkSerializable::CloneCrit.Lock();
+#endif
                     bhkRigidBodyT* pbody = 0;
                     if (NiObject::IsKindOf(&bhkRigidBodyT::ms_RTTI, pwo))
                     {
@@ -1602,6 +1605,9 @@ bool bhkWorld::AddObjectsAndMoveController(NiAVObject* apObject, NiAVObject* apR
                         apObject->SetSelectiveUpdateRigid(false);
                         apObject->SetSelectiveUpdateTransforms(true);
                     }
+#ifdef VIBLIVION
+                    bhkSerializable::CloneCrit.Unlock();
+#endif
                 }
             }
         }

@@ -295,6 +295,16 @@ NiAVObject* TESBoundObject::Clone3D(TESObjectREFR* pRequester, bool deepCopy)
         if (GetNoCollision() && pRequester)
             pRequester->SetNoCollision(true);
         float modelScale;
+#ifdef VIBLIVION
+        // (Original Oblivion Bug) Never hand out ModelMap's shared prototype directly:
+        // BackgroundCloneThread can concurrently clone Model::spObject3D while the main
+        // thread attaches/mutates it (e.g. bhkWorld::AddObjectsAndMoveController steals
+        // hkRigidBody via bhkRigidBodyT(spbhkBody) -> SethkObject(0), leaving the clone
+        // with an empty default bhkRigidBodyCinfo / null hkShape) or steps its live body.
+        if (!deepCopy && (GetFormType() == ACTI_ID || GetFormType() == CREA_ID)
+            && HasMorpherController(pData3D))
+            deepCopy = true;
+#else
         if (!deepCopy && pData3D->GetRefCount() == 1)
         {
             bool bScale = false;
@@ -351,6 +361,7 @@ NiAVObject* TESBoundObject::Clone3D(TESObjectREFR* pRequester, bool deepCopy)
                 }
             }
         }
+#endif
         if (!pretNode)
         {
             float fscale = 1.0f;

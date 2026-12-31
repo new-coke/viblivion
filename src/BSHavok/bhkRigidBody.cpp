@@ -261,9 +261,15 @@ hkSerializableCinfo* bhkRigidBody::CreateCinfo(bool& arCreated)
     if (!pInfo)
     {
         bhkRigidBodyCinfo* pkInfo = new bhkRigidBodyCinfo;
+#ifdef VIBLIVION
+        if (phkObject)
+            GetCinfo(*pkInfo);
+        pInfo = pkInfo;
+#else
         pInfo = pkInfo;
         if (phkObject)
             GetCinfo(*pkInfo);
+#endif
         arCreated = true;
     }
     else
