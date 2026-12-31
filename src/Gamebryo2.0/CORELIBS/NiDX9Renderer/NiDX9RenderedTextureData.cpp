@@ -60,9 +60,18 @@ const NiPixelFormat* NiDX9RenderedTextureData::CreateSurf(
     if (texture->m_ucUnrecovered34)
         d3dFormat = texture->m_uiUnrecovered38;
 
+    UInt32 uiLevels = 1;
+#ifdef VIBLIVION
+    if (kPrefs.m_eMipMapped == NiTexture::FormatPrefs::YES && (usage & D3DUSAGE_RENDERTARGET))
+    {
+        usage |= D3DUSAGE_AUTOGENMIPMAP;
+        uiLevels = 0;
+    }
+#endif
+
     rhi::Device* pkD3DDevice9 = GetRenderer()->m_pkD3DDevice9;
     rhi::Texture* pkD3DTexture = NULL;
-    HRESULT eD3DRet = pkD3DDevice9->CreateTexture(m_uiWidth, m_uiHeight, 1,
+    HRESULT eD3DRet = pkD3DDevice9->CreateTexture(m_uiWidth, m_uiHeight, uiLevels,
         usage, (D3DFORMAT)d3dFormat, (D3DPOOL)pool, &pkD3DTexture, NULL);
     if (FAILED(eD3DRet))
     {
@@ -73,8 +82,23 @@ const NiPixelFormat* NiDX9RenderedTextureData::CreateSurf(
         return NULL;
     }
     m_pkD3DTexture = pkD3DTexture;
-
+#ifdef VIBLIVION
+    m_uiLevels = pkD3DTexture->GetLevelCount();
+    UInt32 uiPixels = 0;
+    UInt32 uiLW = m_uiWidth;
+    UInt32 uiLH = m_uiHeight;
+    for (UInt32 l = 0; l < m_uiLevels; ++l)
+    {
+        uiPixels += uiLW * uiLH;
+        if (uiLW > 1)
+            uiLW >>= 1;
+        if (uiLH > 1)
+            uiLH >>= 1;
+    }
+    m_uiMemorySize = uiPixels;
+#else
     m_uiMemorySize = m_uiHeight * m_uiWidth;
+#endif
     switch (d3dFormat)
     {
     case D3DFMT_R5G6B5:

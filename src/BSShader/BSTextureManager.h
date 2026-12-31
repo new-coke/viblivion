@@ -86,6 +86,10 @@ public:
         BT_FLAG_NOTDISCARDABLEDEPTH = 6,
         BT_FLAG_UNIQUEDEPTHBUFFER = 7,
     };
+#ifdef VIBLIVION
+    // Bitmask flag for BorrowRenderedTexture / CreateRenderedTexture requesting a full mip chain.
+    static const UInt32 BT_MASK_MIPMAP = 0x200;
+#endif
     // Cache entry holding a resource and its usage flags.
     // Type location src: inferred.
     // CLASS BSTextureManager::RenderedTextureData. Name src: EXE

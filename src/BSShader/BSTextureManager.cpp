@@ -250,6 +250,10 @@ BSRenderedTexture* BSTextureManager::CreateRenderedTexture(NiRenderer* apRendere
     }
     kPrefs.m_ePixelLayout = NiTexture::FormatPrefs::TRUE_COLOR_32;
     kPrefs.m_eAlphaFmt = NiTexture::FormatPrefs::SMOOTH;
+#ifdef VIBLIVION
+    if (auiFlags & BT_MASK_MIPMAP)
+        kPrefs.m_eMipMapped = NiTexture::FormatPrefs::YES;
+#endif
     if (auiA)
     {
         NiRenderedTexture::bStaticRenderedTexture = true;

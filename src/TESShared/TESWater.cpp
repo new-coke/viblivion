@@ -257,6 +257,7 @@
 #include "BSShader/BSShader.h"
 #ifdef VIBLIVION
 #include "FpsUnlock.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9TextureData.h"
 #endif
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
@@ -1268,7 +1269,7 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
     }
     if (!spReflectionTexture)
         spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(
-            ((NiD3DRenderer*)BSShaderManager::pRenderer), uiReflW, uiReflH, 0, 0, 0);
+            ((NiD3DRenderer*)BSShaderManager::pRenderer), uiReflW, uiReflH, BSTextureManager::BT_MASK_MIPMAP, 0, 0);
 #else
     if (!spReflectionTexture)
         spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(
@@ -1417,6 +1418,14 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
     BSShaderAccumulator::bWaterReflection = false;
     kCuller.m_pkCamera = 0;
     BSRenderedTexture::StopOffscreen();
+#ifdef VIBLIVION
+    if (spReflectionTexture && spReflectionTexture->m_spRenderedTexture)
+    {
+        NiDX9TextureData* pTexData = (NiDX9TextureData*)spReflectionTexture->m_spRenderedTexture->GetRendererData();
+        if (pTexData && pTexData->GetD3DTexture() && pTexData->GetLevels() > 1)
+            pTexData->GetD3DTexture()->GenerateMipSubLevels();
+    }
+#endif
 
     // Restore the hidden objects.
     if (bWaterTypeHidden)

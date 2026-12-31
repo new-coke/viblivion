@@ -444,7 +444,11 @@ bool WaterShader::LoadStagesAndPasses()
             spPass[i] = NiD3DPass::CreateNewPass();
             NiPointer<NiD3DTextureStage> spStage = NiD3DTextureStage::CreateNewStage();
             BSShader::SetupDefaultStage(spStage, 0, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR);
+#ifdef VIBLIVION
+            spStage->SetFilterMode(NiTexturingProperty::FILTER_TRILERP);
+#else
             spStage->SetFilterMode(NiTexturingProperty::FILTER_BILERP);
+#endif
             spPass[i]->SetStage(spPass[i]->m_uiCurrentStage, spStage);
             spStage = NiD3DTextureStage::CreateNewStage();
             BSShader::SetupDefaultStage(spStage, 1, D3DTADDRESS_WRAP, D3DTEXF_LINEAR);

@@ -119,7 +119,12 @@ have_data:
 
     NiDX9TextureData* target = data->GetAsRenderedTexture();
     if (target)
+    {
+#ifdef VIBLIVION
+        *bMipmap = target->GetLevels() > 1;
+#endif
         return target->GetD3DTexture();
+    }
     target = data->GetAsDynamicTexture();
     if (target)
         return target->GetD3DTexture();
