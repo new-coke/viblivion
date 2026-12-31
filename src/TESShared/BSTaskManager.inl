@@ -40,8 +40,13 @@ inline bool BSTaskThread::TestPauseSemaphore()
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 inline void BSTaskThread::SignalSemaphore()
 {
+#ifdef VIBLIVION
+    // (Original Oblivion Bug) Non-atomic !GetCount() raced with Signal() and skipped future wakeups.
+    Semaphore.Signal();
+#else
     if (!Semaphore.GetCount())
         Semaphore.Signal();
+#endif
 }
 
 // Name src: OR PDB.
